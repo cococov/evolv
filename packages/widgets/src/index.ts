@@ -1,6 +1,6 @@
 import { createClient, type Options, type Suggestion } from "@evolv/sdk";
 export interface WidgetOptions extends Options {
-  locale?: "es" | "en";
+  locale?: "es" | "en" | "pt";
   theme?: { accent?: string; mode?: "light" | "dark" | "system" };
 }
 const strings = {
@@ -21,6 +21,24 @@ const strings = {
     "Siguiente",
     "Cargando…",
     "Actualizar",
+  ],
+  pt: [
+    "Solicitações",
+    "Nova solicitação",
+    "Título",
+    "Descrição",
+    "Enviar para revisão",
+    "Em revisão",
+    "Aprovada",
+    "Rejeitada",
+    "Votar",
+    "Retirar voto",
+    "Ainda não há solicitações.",
+    "Solicitação enviada",
+    "Anterior",
+    "Próxima",
+    "Carregando…",
+    "Atualizar",
   ],
   en: [
     "Requests",
@@ -117,7 +135,9 @@ export function mount(target: Element, options: WidgetOptions) {
         status.textContent =
           options.locale === "en"
             ? "Requests disabled"
-            : "Solicitudes deshabilitadas";
+            : options.locale === "pt"
+              ? "Solicitações desativadas"
+              : "Solicitudes deshabilitadas";
         return;
       }
       const rows = await client.list(offset);
