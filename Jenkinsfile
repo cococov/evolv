@@ -1,5 +1,5 @@
 pipeline {
-    agent any
+    agent { label 'evolv-ci' }
     options {
         disableConcurrentBuilds()
         timeout(time: 30, unit: 'MINUTES')
