@@ -55,3 +55,9 @@ Con Chrome ya instalado puedes usar `BROWSER_CHANNEL=chrome pnpm run test:browse
 - [Plan por fases y criterios pendientes](docs/plan.md)
 
 Feedback privado, comentarios, Kanban, roadmap y el panel agregado corresponden a la fase 2.
+
+## Jenkins
+
+El `Jenkinsfile` permite validar el despliegue con un proyecto de tipo **Multibranch Pipeline**. Configura el repositorio Git como fuente y usa `Jenkinsfile` como ruta del pipeline. El agente necesita Git, Bash, OpenSSL y acceso a Docker con Compose. Ejecuta ramas de colaboradores de confianza en un agente de CI.
+
+Cada build ejecuta `tests/compose-smoke.sh`: inicia una instalación temporal, prueba la autenticación, comprueba la persistencia tras recrear los contenedores y verifica el intercambio desde la red compartida. El script elimina los recursos de prueba al finalizar. Las pruebas de integración y de navegador también están en el workflow de GitHub Actions.
