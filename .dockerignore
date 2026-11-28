@@ -24,3 +24,4 @@
 !scripts/
 !scripts/build.ts
 !scripts/production-setup.ts
+!scripts/participant-data.ts

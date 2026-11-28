@@ -1,244 +1,506 @@
-import React, { useEffect, useState } from "react";
+import { tr, language } from "./i18n.ts";
+import React, { useCallback, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import type { Suggestion } from "@evolv/sdk";
-type Project = {
-  key: string;
-  name: string;
-  requests: boolean;
-  canModerate: boolean;
-};
+import type { AdminSuggestion as Suggestion } from "./resources.tsx";
+import { Kanban, type Call } from "./board.tsx";
+import { Brand, Icon } from "./icons.tsx";
+import type { Source } from "./dialogs.tsx";
+import { type Project, formData } from "./resources.tsx";
+import { Feedback, Overview, Roadmap, RequestDetails } from "./workflows.tsx";
+import { SettingsView, NewProject } from "./settings.tsx";
 const api = "/v1/admin";
 const states = {
-  pending: "En revisión",
-  approved: "Aprobada",
-  rejected: "Rechazada",
+  pending: tr("En revisión"),
+  approved: tr("Aprobada"),
+  rejected: tr("Rechazada"),
 };
-function Panel() {
-  const [signedIn, setSignedIn] = useState<boolean | null>(null),
-    [projects, setProjects] = useState<Project[]>([]),
-    [key, setKey] = useState(""),
-    [rows, setRows] = useState<Suggestion[]>([]),
-    [error, setError] = useState(() => {
-      const reason = new URLSearchParams(location.search).get("login");
-      if (reason === "denied")
-        return "No se pudo autorizar el acceso. Comprueba que tu cuenta de Discord esté habilitada en Evolv.";
-      if (reason === "unavailable")
-        return "El acceso con Discord no está disponible. Vuelve a intentarlo más tarde.";
-      return "";
-    }),
-    [busy, setBusy] = useState(false),
-    [offset, page] = useState(0),
+function Requests({
+  project,
+  call,
+  onBoard,
+}: {
+  project: Project;
+  call: Call;
+  onBoard: (r: Source) => void;
+}) {
+  const [rows, setRows] = useState<Suggestion[]>([]),
+    [offset, setOffset] = useState(0),
+    [detail, setDetail] = useState<Suggestion | null>(null),
+    [filters, setFilters] = useState(""),
     [tick, reload] = useState(0),
-    [loaded, setLoaded] = useState(false);
-  function clear() {
-    setSignedIn(false);
-    setKey("");
-    setRows([]);
-    setProjects([]);
-    setLoaded(false);
-    page(0);
-  }
-  async function call(path: string, method = "GET", body?: unknown) {
-    const r = await fetch(api + path, {
-      method,
-      headers: {
-        ...(body ? { "Content-Type": "application/json" } : {}),
-      },
-      body: body ? JSON.stringify(body) : undefined,
-    });
-    if (!r.ok) {
-      if (r.status === 401) clear();
-      throw Error((await r.json()).message);
-    }
-    return r.status === 204 ? null : r.json();
-  }
+    [busy, setBusy] = useState(false),
+    [loading, setLoading] = useState(true),
+    [error, setError] = useState("");
+  const path = "/projects/" + project.key + "/requests";
   useEffect(() => {
+    if (!project.requests) return;
     let active = true;
-    fetch(api + "/session")
-      .then((r) => {
-        if (r.status !== 204 && r.status !== 401) throw Error();
-        if (active) setSignedIn(r.status === 204);
+    setLoading(true);
+    setError("");
+    call<Suggestion[]>(path + "?limit=25&offset=" + offset + filters)
+      .then((data) => {
+        if (active) setRows(data);
       })
-      .catch(() => {
-        if (active) {
-          setSignedIn(false);
-          setError("No se pudo comprobar la sesión.");
-        }
+      .catch((e) => {
+        if (active) setError(e.message);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
       });
     return () => {
       active = false;
     };
-  }, []);
-  useEffect(() => {
-    if (!signedIn) return;
-    let active = true;
-    (async () => {
-      const all: Project[] = [];
-      while (active) {
-        const batch: Project[] = await call(
-          "/projects?limit=100&offset=" + all.length,
-        );
-        all.push(...batch);
-        if (batch.length < 100) break;
-      }
-      return all;
-    })()
-      .then((p: Project[]) => {
-        if (active) {
-          setProjects(p);
-          setKey(p[0]?.key ?? "");
-        }
-      })
-      .catch((e) => active && setError(String(e)));
-    return () => {
-      active = false;
-    };
-  }, [signedIn]);
-  useEffect(() => {
-    if (!key || !signedIn) return;
-    let active = true;
-    setLoaded(false);
-    setRows([]);
-    setError("");
-    call("/projects/" + key + "/requests?limit=25&offset=" + offset)
-      .then((data) => {
-        if (active) {
-          setRows(data);
-          setLoaded(true);
-        }
-      })
-      .catch((e) => active && setError(String(e)));
-    return () => {
-      active = false;
-    };
-  }, [key, offset, tick, signedIn]);
-  async function act(fn: () => Promise<void>) {
+  }, [call, path, project.requests, offset, tick, filters]);
+  async function moderate(id: string, moderation: "approved" | "rejected") {
     setBusy(true);
     setError("");
     try {
-      await fn();
+      await call(path + "/" + id + "/moderation", "PUT", { moderation });
+      reload((n) => n + 1);
     } catch (e) {
-      setError(String(e));
+      setError(
+        e instanceof Error ? e.message : tr("No se pudo moderar la solicitud."),
+      );
     } finally {
       setBusy(false);
     }
   }
   return (
     <>
-      <header>
-        <strong>Evolv</strong>
-        {signedIn ? (
+      <div className="page-heading">
+        <div>
+          <h1>{tr("Solicitudes")}</h1>
+          <p className="summary">{project.name}</p>
+        </div>
+        {project.requests && (
           <button
-            onClick={() =>
-              act(async () => {
-                await call("/session", "DELETE");
-                clear();
-              })
-            }
+            disabled={busy || loading}
+            onClick={() => reload((n) => n + 1)}
           >
-            Cerrar sesión
+            <Icon name="refresh" size={16} />
+            {tr("Actualizar")}
           </button>
-        ) : (
-          <small>Administración</small>
         )}
-      </header>
-      <main className={signedIn ? "" : "login"}>
-        {signedIn === null ? (
-          <p>Comprobando sesión…</p>
-        ) : !signedIn ? (
-          <>
-            <h1>Acceso al panel</h1>
-            <a className="primary" href={api + "/auth/discord"}>
-              Continuar con Discord
-            </a>
-          </>
-        ) : (
-          <>
-            <h1>Solicitudes</h1>
-            <div className="tools">
-              <label>
-                Proyecto
-                <select
-                  disabled={busy}
-                  value={key}
-                  onChange={(e) => {
-                    setRows([]);
-                    setLoaded(false);
-                    setKey(e.target.value);
-                    page(0);
-                  }}
-                >
-                  {projects.map((p) => (
-                    <option key={p.key} value={p.key}>
-                      {p.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <button disabled={busy} onClick={() => reload((n) => n + 1)}>
-                Actualizar
-              </button>
-            </div>
-            {!error && !loaded && key && <p>Cargando…</p>}
-            {loaded && !rows.length && (
-              <p>No hay solicitudes en esta página.</p>
-            )}
-            {rows.map((r) => (
-              <article key={r.id}>
-                <small>
-                  {projects.find((p) => p.key === r.project)?.name} · {r.votes}{" "}
-                  {r.votes === 1 ? "voto" : "votos"}
-                </small>
-                <h2>{r.title}</h2>
-                <span className="pill">{states[r.moderation]}</span>
-                <p>{r.description}</p>
-                {r.moderation === "pending" &&
-                  projects.find((p) => p.key === r.project)?.canModerate && (
+      </div>
+      {!project.requests ? (
+        <p>{tr("Las solicitudes están deshabilitadas en este proyecto.")}</p>
+      ) : (
+        <div className="requests">
+          <form
+            className="inline-form"
+            onSubmit={(e) => {
+              const fields = formData(e);
+              setOffset(0);
+              const q = new URLSearchParams();
+              for (const [k, v] of Object.entries(fields)) if (v) q.set(k, v);
+              setFilters("&" + q);
+            }}
+          >
+            <label>
+              {tr("Buscar solicitudes")}
+              <input name="q" maxLength={120} />
+            </label>
+            <label>
+              {tr("Etiqueta")}
+              <input name="tag" maxLength={32} />
+            </label>
+            <label>
+              {tr("Moderación")}
+              <select name="moderation">
+                <option value="">{tr("Todas")}</option>
+                {Object.entries(states).map(([k, v]) => (
+                  <option key={k} value={k}>
+                    {v}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button>{tr("Filtrar")}</button>
+          </form>
+          {detail && (
+            <RequestDetails
+              {...{ project, call, row: detail }}
+              close={() => setDetail(null)}
+              saved={() => reload((n) => n + 1)}
+            />
+          )}
+          {error && (
+            <p className="notice error" role="alert">
+              {error}
+            </p>
+          )}
+          {loading ? (
+            <p>{tr("Cargando solicitudes…")}</p>
+          ) : (
+            <>
+              {!rows.length && !error && (
+                <p>{tr("No hay solicitudes en esta página.")}</p>
+              )}
+              {rows.map((r) => (
+                <article key={r.id} className="request">
+                  <div className="request-meta">
+                    <span className="pill">{states[r.moderation]}</span>
+                    <small>
+                      {r.votes} {r.votes === 1 ? tr("voto") : tr("votos")}
+                    </small>
+                  </div>
+                  <h2>{r.title}</h2>
+                  <p>{r.description}</p>
+                  <button onClick={() => setDetail(r)}>
+                    {tr("Ver detalle")}
+                  </button>
+                  {project.canModerate && r.moderation === "pending" && (
                     <footer>
                       {(["approved", "rejected"] as const).map((m) => (
                         <button
-                          key={m}
                           className={m === "approved" ? "primary" : ""}
+                          key={m}
                           disabled={busy}
-                          onClick={() =>
-                            act(async () => {
-                              await call(
-                                "/projects/" +
-                                  r.project +
-                                  "/requests/" +
-                                  r.id +
-                                  "/moderation",
-                                "PUT",
-                                { moderation: m },
-                              );
-                              reload((n) => n + 1);
-                            })
-                          }
+                          onClick={() => moderate(r.id, m)}
                         >
-                          {m === "approved" ? "Aprobar" : "Rechazar"}
+                          {m === "approved" ? tr("Aprobar") : tr("Rechazar")}
                         </button>
                       ))}
                     </footer>
                   )}
-              </article>
-            ))}
-            <footer>
+                  {project.canModerate &&
+                    project.kanban &&
+                    r.moderation === "approved" && (
+                      <button onClick={() => onBoard(r)}>
+                        <Icon name="board" size={16} />
+                        {tr("Llevar al tablero")}
+                      </button>
+                    )}
+                </article>
+              ))}
+              {(offset > 0 || rows.length === 25) && (
+                <footer>
+                  <button
+                    disabled={!offset || busy}
+                    onClick={() => setOffset(offset - 25)}
+                  >
+                    {tr("Anterior")}
+                  </button>
+                  <button
+                    disabled={rows.length < 25 || busy}
+                    onClick={() => setOffset(offset + 25)}
+                  >
+                    {tr("Siguiente")}
+                  </button>
+                </footer>
+              )}
+            </>
+          )}
+        </div>
+      )}
+    </>
+  );
+}
+const views = {
+  tablero: tr("Tablero"),
+  solicitudes: tr("Solicitudes"),
+  feedback: "Feedback",
+  roadmap: "Roadmap",
+  global: tr("Vista global"),
+  ajustes: tr("Configuración"),
+};
+const currentView = () => location.hash.slice(1) || "tablero";
+function Panel() {
+  const [signedIn, setSignedIn] = useState<boolean | null>(null),
+    [projects, setProjects] = useState<Project[] | null>(null),
+    [key, setKey] = useState(""),
+    [view, setView] = useState(currentView),
+    [owner, setOwner] = useState(false),
+    [revision, refreshProjects] = useState(0),
+    [source, setSource] = useState<Source | null>(null);
+  const [error, setError] = useState(() => {
+    const reason = new URLSearchParams(location.search).get("login");
+    return reason === "denied"
+      ? tr(
+          "No se pudo autorizar el acceso. Comprueba que tu cuenta de Discord esté habilitada en Evolv.",
+        )
+      : reason === "unavailable"
+        ? tr(
+            "El acceso con Discord no está disponible. Vuelve a intentarlo más tarde.",
+          )
+        : "";
+  });
+  const clear = useCallback(() => {
+    setSignedIn(false);
+    setProjects(null);
+    setKey("");
+    setSource(null);
+  }, []);
+  const call: Call = useCallback(
+    async <T,>(path: string, method = "GET", body?: unknown) => {
+      let response: Response;
+      try {
+        response = await fetch(api + path, {
+          method,
+          headers: body ? { "Content-Type": "application/json" } : {},
+          body: body ? JSON.stringify(body) : undefined,
+        });
+      } catch {
+        throw Error(
+          tr("No se pudo conectar con el panel. Vuelve a intentarlo."),
+        );
+      }
+      if (!response.ok) {
+        if (response.status === 401) {
+          clear();
+          setError(tr("Tu sesión venció. Vuelve a entrar."));
+        }
+        const detail = await response.json().catch(() => ({}));
+        throw Object.assign(
+          new Error(tr(detail.message ?? "No se pudo completar la operación.")),
+          { status: response.status },
+        );
+      }
+      return response.status === 204 ? null : (response.json() as Promise<T>);
+    },
+    [clear],
+  ) as Call;
+  useEffect(() => {
+    fetch(api + "/session")
+      .then((r) => {
+        if (r.status !== 204 && r.status !== 401) throw Error();
+        setSignedIn(r.status === 204);
+      })
+      .catch(() => {
+        setSignedIn(false);
+        setError(tr("No se pudo comprobar la sesión."));
+      });
+  }, []);
+  useEffect(() => {
+    const handle = () => setView(currentView());
+    window.addEventListener("hashchange", handle);
+    return () => window.removeEventListener("hashchange", handle);
+  }, []);
+  useEffect(() => {
+    if (!signedIn) return;
+    let active = true;
+    (async () => {
+      const me = await call<{ owner: boolean }>("/me");
+      if (active) setOwner(me.owner);
+      const all: Project[] = [];
+      while (active) {
+        const batch = await call<Project[]>(
+          "/projects?limit=100&offset=" + all.length,
+        );
+        all.push(...batch);
+        if (batch.length < 100) break;
+      }
+      if (active) {
+        setProjects(all);
+        const requested = new URLSearchParams(location.search).get("proyecto");
+        setKey(all.find((p) => p.key === requested)?.key ?? all[0]?.key ?? "");
+      }
+    })().catch((e) => {
+      if (active) setError(e.message);
+    });
+    return () => {
+      active = false;
+    };
+  }, [signedIn, call, revision]);
+  const selected = projects?.find((p) => p.key === key);
+  return (
+    <>
+      <header className="app-header">
+        <div className="header-inner">
+          <Brand />
+          {signedIn && selected && view !== "global" && (
+            <>
+              <span className="header-divider" />
+              <label className="project-picker">
+                <Icon name="project" size={16} />
+                <select
+                  aria-label={tr("Proyecto")}
+                  value={key}
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    if (next === "!new") {
+                      location.hash = "nuevo";
+                      return;
+                    }
+                    setSource(null);
+                    setKey(next);
+                    const url = new URL(location.href);
+                    url.searchParams.set("proyecto", next);
+                    history.replaceState(null, "", url);
+                  }}
+                >
+                  {projects!.map((p) => (
+                    <option key={p.key} value={p.key}>
+                      {p.name}
+                    </option>
+                  ))}
+                  {owner && (
+                    <option value="!new">{tr("Nuevo proyecto…")}</option>
+                  )}
+                </select>
+                <Icon name="chevron" size={13} />
+              </label>
+            </>
+          )}
+          <select
+            className="language"
+            aria-label="Idioma / Language"
+            value={language}
+            onChange={(e) => {
+              const u = new URL(location.href);
+              u.searchParams.set("lang", e.target.value);
+              location.assign(u.href);
+            }}
+          >
+            <option value="es">ES</option>
+            <option value="en">EN</option>
+          </select>
+          {signedIn && (
+            <>
+              <nav aria-label={tr("Navegación del proyecto")}>
+                {Object.entries(views)
+                  .filter(([v]) => v !== "ajustes" || selected?.canManage)
+                  .map(([v, name]) => (
+                    <a
+                      key={v}
+                      href={"#" + v}
+                      aria-current={view === v ? "page" : undefined}
+                      onClick={() => setSource(null)}
+                    >
+                      {name}
+                    </a>
+                  ))}
+              </nav>
               <button
-                disabled={!offset || busy}
-                onClick={() => page(offset - 25)}
+                className="exit"
+                title={tr("Cerrar sesión")}
+                aria-label={tr("Cerrar sesión")}
+                onClick={async () => {
+                  try {
+                    await call("/session", "DELETE");
+                    clear();
+                  } catch (e) {
+                    setError(
+                      e instanceof Error
+                        ? e.message
+                        : tr("No se pudo cerrar la sesión."),
+                    );
+                  }
+                }}
               >
-                Anterior
+                <Icon name="logout" size={17} />
               </button>
-              <button
-                disabled={rows.length < 25 || busy}
-                onClick={() => page(offset + 25)}
-              >
-                Siguiente
-              </button>
-            </footer>
-          </>
+            </>
+          )}
+        </div>
+      </header>
+      <main className={signedIn ? "workspace" : "login"}>
+        {error && (
+          <p role="alert" className="notice error">
+            {error}
+          </p>
         )}
-        <p role="alert">{error}</p>
+        {signedIn === null ? (
+          <p>{tr("Comprobando sesión…")}</p>
+        ) : !signedIn ? (
+          <div className="login-card">
+            <span className="login-icon">
+              <Icon name="board" size={28} />
+            </span>
+            <h1>{tr("Acceso al panel")}</h1>
+            <p>
+              {tr(
+                "Entra para consultar los tableros y las solicitudes de tus proyectos.",
+              )}
+            </p>
+            <a className="primary" href={api + "/auth/discord"}>
+              {tr("Continuar con Discord")}
+              <Icon name="right" size={17} />
+            </a>
+          </div>
+        ) : (view === "nuevo" && owner) || (owner && projects?.length === 0) ? (
+          <NewProject
+            call={call}
+            open={(k) => {
+              const url = new URL(location.href);
+              url.searchParams.set("proyecto", k);
+              url.hash = "ajustes";
+              history.replaceState(null, "", url);
+              setView("ajustes");
+              refreshProjects((n) => n + 1);
+            }}
+          />
+        ) : !selected ? (
+          <p>
+            {!projects
+              ? tr("Cargando proyectos…")
+              : tr("No tienes proyectos asignados.")}
+          </p>
+        ) : view === "global" ? (
+          <Overview
+            call={call}
+            projects={projects ?? []}
+            navigate={(p, m) => {
+              setSource(null);
+              setKey(p);
+              const url = new URL(location.href);
+              url.searchParams.set("proyecto", p);
+              history.replaceState(null, "", url);
+              location.hash =
+                (
+                  { kanban: "tablero", requests: "solicitudes" } as Record<
+                    string,
+                    string
+                  >
+                )[m] ?? m;
+            }}
+          />
+        ) : view === "ajustes" ? (
+          selected.canManage ? (
+            <SettingsView
+              key={key}
+              project={selected}
+              call={call}
+              updated={() => refreshProjects((n) => n + 1)}
+            />
+          ) : (
+            <p>{tr("Se requiere administración del proyecto.")}</p>
+          )
+        ) : view === "feedback" ? (
+          selected.feedback ? (
+            <Feedback key={key} project={selected} call={call} />
+          ) : (
+            <p>{tr("Feedback deshabilitado.")}</p>
+          )
+        ) : view === "roadmap" ? (
+          selected.roadmap ? (
+            <Roadmap key={key} project={selected} call={call} />
+          ) : (
+            <p>{tr("Roadmap deshabilitado.")}</p>
+          )
+        ) : view !== "solicitudes" ? (
+          selected.kanban ? (
+            <Kanban
+              key={key}
+              project={key}
+              editable={selected.canModerate}
+              call={call}
+              source={source}
+            />
+          ) : (
+            <p>{tr("Kanban deshabilitado.")}</p>
+          )
+        ) : (
+          <Requests
+            key={key}
+            project={selected}
+            call={call}
+            onBoard={(r) => {
+              setSource(r);
+              location.hash = "tablero";
+            }}
+          />
+        )}
       </main>
     </>
   );

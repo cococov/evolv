@@ -1,7 +1,7 @@
 import { build } from "esbuild";
 for (const [entry, out] of [
   ["apps/admin/main.tsx", "admin"],
-  ["packages/widgets/src/index.ts", "widget"],
+  ["packages/widgets/src/portal.ts", "widget"],
 ])
   await build({
     entryPoints: [entry],

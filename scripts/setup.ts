@@ -3,6 +3,9 @@ import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
 import { randomBytes } from "node:crypto";
 import { migrate } from "../apps/api/migrations.ts";
+import { seedDemoBoard } from "./demo-board.ts";
+import { demoPorts } from "../apps/demo/ports.ts";
+const ports = demoPorts();
 const dir = resolve(".local");
 await mkdir(dir, { recursive: true, mode: 0o700 });
 await chmod(dir, 0o700);
@@ -70,17 +73,32 @@ if (!(await exists(credPath)))
     ),
     { mode: 0o600, flag: "wx" },
   );
+const previousRuntime = await readFile(dir + "/runtime.env", "utf8").catch(
+  (error: NodeJS.ErrnoException) => {
+    if (error.code !== "ENOENT") throw error;
+    return "";
+  },
+);
+const previousPorts = demoPorts(
+  /^EVOLV_DEMO_PORT=(\d+)$/m.exec(previousRuntime)?.[1] ?? "4099",
+);
 const cfg = JSON.parse(await readFile(credPath, "utf8"));
 await transaction(async (c) => {
   await migrate(c);
   for (const [project, name, port] of [
-    ["alpha", "Demo Alpha", 4101],
-    ["beta", "Demo Beta", 4102],
+    ["alpha", "Demo Alpha", ports.alpha],
+    ["beta", "Demo Beta", ports.beta],
   ] as const) {
     await c.query(
-      "INSERT INTO projects(key,name,origin) VALUES($1,$2,$3) ON CONFLICT DO NOTHING",
-      [project, name, "http://localhost:" + port],
+      `INSERT INTO projects(key,name,origin) VALUES($1,$2,$3) ON CONFLICT(key) DO UPDATE SET origin=excluded.origin,settings_version=projects.settings_version+1 WHERE projects.origin=$4 AND projects.origin<>excluded.origin`,
+      [
+        project,
+        name,
+        "http://localhost:" + port,
+        "http://localhost:" + previousPorts[project],
+      ],
     );
+    await seedDemoBoard(c, project);
     await c.query(
       "INSERT INTO integrations(digest,project,source) VALUES($1,$2,$3) ON CONFLICT DO NOTHING",
       [hash(cfg[project + "Credential"]), project, "accounts"],
@@ -101,7 +119,9 @@ await transaction(async (c) => {
 });
 await writeFile(
   dir + "/runtime.env",
-  "DATABASE_URL=" + url + "\nADMIN_ORIGIN=http://localhost:4100\n",
+  "DATABASE_URL=" +
+    url +
+    `\nADMIN_ORIGIN=http://localhost:${ports.panel}\nEVOLV_DEMO_PORT=${ports.api}\n`,
   { mode: 0o600 },
 );
 if (!(await exists(dir + "/beta-code")))

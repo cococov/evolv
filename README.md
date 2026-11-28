@@ -1,6 +1,6 @@
 # Evolv
 
-Panel central y componentes integrables para gestionar solicitudes de producto en varios proyectos. Las fases 0 y 1 incluyen envío, moderación y votación con PostgreSQL, una API REST, un SDK TypeScript y dos aplicaciones consumidoras ficticias.
+Evolv reúne feedback privado, solicitudes, votos, Kanban y roadmap en un panel por proyecto. Los consumidores pueden usar la API HTTP, el SDK TypeScript o componentes web independientes.
 
 ## Docker y Dokploy
 
@@ -22,13 +22,16 @@ pnpm run dev
 
 Setup crea un clúster PostgreSQL privado en .local, accesible solo por socket local, aplica las migraciones y registra Demo Alpha y Demo Beta. Se puede repetir conservando proyectos y votos. El lanzador sirve el [panel](http://localhost:4100), [Demo Alpha](http://localhost:4101), [Demo Beta](http://localhost:4102) y el [contrato OpenAPI](http://localhost:4099/openapi.json).
 
+Si esos puertos están ocupados, ejecuta `EVOLV_DEMO_PORT=14209 pnpm run setup` antes de `pnpm run dev`. El panel queda en `http://localhost:14210` y el redirect de Discord pasa a `http://localhost:14210/v1/admin/auth/discord/callback`. El setup actualiza los orígenes localhost que generó para las demos.
+
 ## Recorrido de demostración
 
-1. Abre .local/demo.json con tu editor. En Demo Alpha, usa el valor de alphaPassword para entrar. Envía una solicitud con título y descripción. Aparecerá «En revisión».
-2. En el panel, pulsa **Continuar con Discord** e identifica la cuenta de propietario. Selecciona Demo Alpha y aprueba la solicitud.
-3. En Alpha, pulsa Actualizar y Votar. Actualiza el panel para ver el total persistido. Retirar el voto vuelve a dejar el total en cero.
-4. En Demo Beta, entra con el código del archivo .local/beta-code. Envía y aprueba otra solicitud en el proyecto Beta. El código se consume al entrar. Para generar otro, repite pnpm run setup.
-5. Cierra la sesión y entra con la cuenta de Discord vinculada al lector. El selector solo ofrece Demo Alpha y la cola se muestra en modo lectura.
+1. En Demo Alpha, entra con `alphaPassword` de `.local/demo.json`. Abre **Feedback** y envía un informe ficticio.
+2. En el panel, entra con Discord y selecciona **Demo Alpha → Feedback**. Pulsa **Convertir en solicitud**, escribe el título y la descripción que pueden ver los participantes y publica la solicitud.
+3. En Alpha, abre **Solicitudes**, vota y escribe un comentario en el detalle. En el panel puedes moderar el comentario, ver el total de votos y llevar la solicitud al tablero.
+4. En **Tablero**, asigna la tarjeta a un miembro, añade etiquetas y elige su prioridad. Muévela por arrastre o abre su detalle y elige **Columna** y **Posición**. Recarga para comprobar el orden.
+5. En **Roadmap**, crea un borrador con texto público, elige el horizonte y vincula la tarjeta. Pulsa **Publicar**. Abre **Roadmap** en Alpha para ver el resultado.
+6. Demo Beta usa el código de un solo uso de `.local/beta-code`. Su bandeja y su tablero son independientes. El panel ofrece una **Vista global** con filtros por proyecto, módulo y estado. El lector de la demo tiene acceso únicamente a Alpha.
 
 Las claves de integración del archivo privado son para los servidores demo. El campo alphaPassword y el código Beta son credenciales de acceso ficticias generadas en tu máquina. El widget conserva el token limitado en el flujo de la página. Ctrl+C detiene los servidores HTTP. El procedimiento para detener PostgreSQL está en la guía.
 
@@ -46,7 +49,10 @@ Para reproducir la prueba visual de extremo a extremo, detén primero pnpm run d
 ```sh
 pnpm exec playwright install chromium
 pnpm run test:browser
+pnpm run test:operations
 ```
+
+`test:operations` ensaya la restauración, la exportación, el borrado y los permisos del rol de aplicación en un clúster temporal. `EVOLV_DEMO_PORT=14209 pnpm run test:browser` usa los puertos 14209–14212 si los habituales están ocupados.
 
 Con Chrome ya instalado puedes usar `BROWSER_CHANNEL=chrome pnpm run test:browser`.
 
@@ -56,7 +62,7 @@ Con Chrome ya instalado puedes usar `BROWSER_CHANNEL=chrome pnpm run test:browse
 - [API, SDK, widget y configuración](docs/integration.md)
 - [Plan por fases y criterios pendientes](docs/plan.md)
 
-Feedback privado, comentarios, Kanban, roadmap y el panel agregado corresponden a la fase 2.
+[Componentes, API del MVP y Demo Gamma](docs/integration.md#componentes-del-mvp) · [Exportación y borrado por identidad](docs/integration.md#datos-de-participantes).
 
 ## Jenkins
 

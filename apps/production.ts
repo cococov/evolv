@@ -3,22 +3,8 @@ import { pool } from "./api/db.ts";
 import { discordId } from "./api/discord.ts";
 import { registerPanel } from "./admin/serve.ts";
 
-function validOrigin(value: string | undefined) {
-  if (!value) return false;
-  try {
-    const url = new URL(value);
-    return (
-      value === url.origin &&
-      (url.protocol === "https:" ||
-        (url.protocol === "http:" &&
-          ["localhost", "127.0.0.1"].includes(url.hostname)))
-    );
-  } catch {
-    return false;
-  }
-}
-
-if (!validOrigin(process.env.ADMIN_ORIGIN))
+import { validOrigin } from "./api/settings.ts";
+if (!validOrigin(process.env.ADMIN_ORIGIN ?? ""))
   throw Error(
     "Set ADMIN_ORIGIN to an exact HTTPS origin (HTTP is allowed on loopback).",
   );

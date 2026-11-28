@@ -2,13 +2,16 @@ import Fastify from "fastify";
 import { readFile, unlink } from "node:fs/promises";
 import { randomBytes, timingSafeEqual, createHash } from "node:crypto";
 import { exchangeSession } from "../../packages/server/src/index.ts";
+import { demoPorts } from "./ports.ts";
 const digest = (s: string) => createHash("sha256").update(s).digest();
 export function demo(
   project: "alpha" | "beta",
   config: Record<string, string>,
 ) {
   const app = Fastify({ bodyLimit: 2048 });
-  const port = project === "alpha" ? 4101 : 4102;
+  const ports = demoPorts(),
+    port = ports[project],
+    apiUrl = "http://localhost:" + ports.api;
   const sessions = new Map<
     string,
     {
@@ -32,7 +35,16 @@ export function demo(
   app.get("/", async (_, reply) =>
     reply
       .type("text/html")
-      .send(await readFile("apps/demo/index.html", "utf8")),
+      .send(
+        (await readFile("apps/demo/index.html", "utf8")).replace(
+          '<html lang="es">',
+          '<html lang="es" data-project="' +
+            project +
+            '" data-api="' +
+            apiUrl +
+            '">',
+        ),
+      ),
   );
   app.get("/widget.js", async (_, reply) =>
     reply.type("application/javascript").send(await readFile("dist/widget.js")),
@@ -78,7 +90,7 @@ export function demo(
     if (!s.participant || s.validUntil < Date.now()) {
       s.participant = exchangeSession(
         {
-          apiUrl: "http://localhost:4099",
+          apiUrl,
           projectKey: project,
           credential: config[project + "Credential"],
         },
@@ -96,7 +108,7 @@ export function demo(
     const s = sessions.get(id);
     sessions.delete(id);
     if (s?.participant)
-      await fetch("http://localhost:4099/v1/projects/" + project + "/session", {
+      await fetch(apiUrl + "/v1/projects/" + project + "/session", {
         method: "DELETE",
         headers: {
           Authorization: "Bearer " + (await s.participant).accessToken,

@@ -14,7 +14,8 @@
     "verify": "pnpm run build && pnpm run check && pnpm test && pnpm run scan && node scripts/pack.ts",
     "scan": "secretlint --maskSecrets \"**/*\"",
     "test:browser": "node tests/browser.ts",
-    "start": "node apps/production.ts"
+    "start": "node apps/production.ts",
+    "test:operations": "bash tests/operations.sh"
   },
   "dependencies": {
     "@fastify/rate-limit": "11.3.0",
@@ -24,20 +25,21 @@
     "pg": "8.23.1"
   },
   "devDependencies": {
+    "@evolv/sdk": "workspace:*",
     "@playwright/test": "1.65.1",
     "@types/node": "26.6.11",
     "@types/pg": "8.23.1",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
+    "axe-core": "4.14.1",
+    "esbuild": "0.28.2",
     "eslint": "10.16.0",
     "prettier": "3.10.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
     "secretlint": "14.1.0",
     "typescript": "6.0.3",
-    "typescript-eslint": "8.74.0",
-    "@evolv/sdk": "workspace:*",
-    "esbuild": "0.28.2",
-    "react": "19.3.1",
-    "react-dom": "19.3.1"
+    "typescript-eslint": "8.74.0"
   },
   "packageManager": "pnpm@10.34.9"
 }

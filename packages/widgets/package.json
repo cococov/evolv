@@ -7,6 +7,26 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./portal": {
+      "types": "./dist/portal.d.ts",
+      "import": "./dist/portal.js"
+    },
+    "./feedback": {
+      "types": "./dist/feedback.d.ts",
+      "import": "./dist/feedback.js"
+    },
+    "./roadmap": {
+      "types": "./dist/roadmap.d.ts",
+      "import": "./dist/roadmap.js"
+    },
+    "./kanban": {
+      "types": "./dist/kanban.d.ts",
+      "import": "./dist/kanban.js"
+    },
+    "./vote": {
+      "types": "./dist/vote.d.ts",
+      "import": "./dist/vote.js"
     }
   },
   "files": [

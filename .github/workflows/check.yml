@@ -15,6 +15,7 @@ jobs:
       - run: pnpm run setup
       - run: pnpm run verify
       - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm run test:operations
       - run: pnpm run test:browser
       - run: pnpm audit --audit-level high
   docker:
