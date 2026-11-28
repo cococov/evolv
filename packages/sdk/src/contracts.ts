@@ -11,10 +11,6 @@ export const submission = T.Object(
   obj,
 );
 export const exchange = T.Object({ subject: nonblank(160) }, obj);
-export const login = T.Object(
-  { login: nonblank(80), password: nonblank(256) },
-  obj,
-);
 export const decision = T.Object(
   { moderation: T.Union([T.Literal("approved"), T.Literal("rejected")]) },
   obj,

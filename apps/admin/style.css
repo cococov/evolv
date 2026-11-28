@@ -78,7 +78,11 @@ button:disabled {
   opacity: 0.55;
   cursor: default;
 }
-button.primary {
+.login a.primary {
+  display: inline-block;
+  padding: 10px 16px;
+  border-radius: 7px;
+  text-decoration: none;
   background: var(--action);
   color: var(--card);
   border-color: var(--action);
@@ -91,16 +95,11 @@ button.primary {
   max-width: 420px;
   margin: 12vh auto;
 }
-.login form,
 article {
   background: var(--card);
   border: 1px solid var(--line);
   border-radius: 14px;
   padding: 24px;
-}
-.login form {
-  display: grid;
-  gap: 18px;
 }
 .tools,
 footer {

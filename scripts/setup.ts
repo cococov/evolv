@@ -54,16 +54,13 @@ const url =
   "postgresql://evolv@localhost/postgres?port=55432&host=" +
   encodeURIComponent(dir);
 process.env.DATABASE_URL = url;
-const { pool, transaction, hash, token, password } =
-  await import("../apps/api/db.ts");
+const { pool, transaction, hash, token } = await import("../apps/api/db.ts");
 const credPath = dir + "/demo.json";
 if (!(await exists(credPath)))
   await writeFile(
     credPath,
     JSON.stringify(
       {
-        owner: token(),
-        reader: token(),
         alphaPassword: token(),
         alphaCredential: token(),
         betaCredential: token(),
@@ -89,11 +86,15 @@ await transaction(async (c) => {
       [hash(cfg[project + "Credential"]), project, "accounts"],
     );
   }
-  for (const login of ["owner", "reader"])
+  for (const [login, id] of [
+    ["owner", process.env.DISCORD_OWNER_ID],
+    ["reader", process.env.DISCORD_READER_ID],
+  ]) {
     await c.query(
-      "INSERT INTO admins(login,digest,owner) VALUES($1,$2,$3) ON CONFLICT DO NOTHING",
-      [login, password(cfg[login]), login === "owner"],
+      "INSERT INTO admins(login,discord_id,owner) VALUES($1,$2,$3) ON CONFLICT(login) DO UPDATE SET discord_id=COALESCE(EXCLUDED.discord_id,admins.discord_id)",
+      [login, id ?? null, login === "owner"],
     );
+  }
   await c.query(
     "INSERT INTO members SELECT 'alpha',id,'reader' FROM admins WHERE login='reader' ON CONFLICT DO NOTHING",
   );

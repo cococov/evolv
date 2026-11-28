@@ -4,6 +4,8 @@ import { mkdtemp, readFile, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve, join } from "node:path";
 import { once } from "node:events";
+process.env.DISCORD_OWNER_ID = "100000000000000001";
+process.env.DISCORD_CLIENT_ID = "100000000000000003";
 const work = await mkdtemp(join(tmpdir(), "evolv-browser-"));
 let host: ReturnType<typeof spawn> | undefined,
   browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
@@ -18,10 +20,18 @@ try {
     await readFile(join(work, ".local/demo.json"), "utf8"),
   );
   const code = await readFile(join(work, ".local/beta-code"), "utf8");
-  host = spawn(process.execPath, [resolve("apps/start.ts")], {
-    cwd: work,
-    stdio: ["ignore", "pipe", "ignore"],
-  });
+  host = spawn(
+    process.execPath,
+    [
+      "--import",
+      resolve("tests/discord-fixture.mjs"),
+      resolve("apps/start.ts"),
+    ],
+    {
+      cwd: work,
+      stdio: ["ignore", "pipe", "ignore"],
+    },
+  );
   await Promise.race([
     once(host.stdout!, "data"),
     once(host, "exit").then(() => {
@@ -33,9 +43,30 @@ try {
   });
   const panel = await browser.newPage();
   await panel.goto("http://localhost:4100");
-  await panel.getByLabel("Usuario").fill("owner");
-  await panel.getByLabel("Contraseña").fill(cfg.owner);
-  await panel.getByRole("button", { name: "Entrar" }).click();
+  await panel.route(
+    "http://localhost:4100/v1/admin/auth/discord",
+    async (route) => {
+      // Follow the real start endpoint and emulate Discord's approval redirect.
+      const start = await route.fetch({ maxRedirects: 0 });
+      const authorize = new URL(start.headers().location);
+      expect(authorize.origin).toBe("https://discord.com");
+      const callback = new URL(authorize.searchParams.get("redirect_uri")!);
+      callback.searchParams.set("state", authorize.searchParams.get("state")!);
+      callback.searchParams.set("code", "demo-browser-code");
+      await route.fulfill({
+        response: start,
+        headers: { ...start.headers(), location: callback.href },
+      });
+    },
+  );
+  await panel.getByRole("link", { name: "Continuar con Discord" }).click();
+  await expect(
+    panel.getByRole("heading", { name: "Solicitudes" }),
+  ).toBeVisible();
+  await panel.reload();
+  await expect(
+    panel.getByRole("heading", { name: "Solicitudes" }),
+  ).toBeVisible();
   for (const [p, proof, port] of [
     ["alpha", cfg.alphaPassword, 4101],
     ["beta", code, 4102],
@@ -83,6 +114,10 @@ try {
     await view.close();
     console.log("Verified browser journey: " + p);
   }
+  await panel.getByRole("button", { name: "Cerrar sesión" }).click();
+  await expect(
+    panel.getByRole("link", { name: "Continuar con Discord" }),
+  ).toBeVisible();
 } finally {
   await browser?.close();
   if (host && host.exitCode === null && host.signalCode === null) {
