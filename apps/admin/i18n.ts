@@ -1,4 +1,16 @@
 const english: Record<string, string> = {
+  Tema: "Theme",
+  Sistema: "System",
+  Claro: "Light",
+  Oscuro: "Dark",
+  "Vista previa pública": "Public preview",
+  "Volver al tablero": "Back to board",
+  "El tablero es privado. Así se verá cuando lo compartas.":
+    "This board is private. This is how it will look when shared.",
+  "Cualquier visitante puede ver este tablero.":
+    "Anyone visiting your site can view this board.",
+  "Solo los participantes con sesión pueden ver este tablero.":
+    "Only signed-in participants can view this board.",
   "Tu sesión venció. Vuelve a entrar.": "Your session expired. Sign in again.",
   "Vínculo existente": "Existing link",
   "La posición de destino no es válida.": "Invalid destination position.",

@@ -684,6 +684,14 @@ test("Private feedback becomes selected public copy, votes, a private task and a
     "title",
   ]);
   await checked("GET", publicPath + "/board", second, undefined, 403);
+  const previewPath = staff + "/board/preview";
+  await checked("GET", previewPath, undefined, undefined, 401);
+  await checked("GET", previewPath, reader, undefined, 404);
+  const privatePreview = await checked("GET", previewPath, owner);
+  assert.equal(privatePreview.boardShared, false);
+  assert.deepEqual(privatePreview.columns[0].cards, [
+    { title: "Vistas guardadas" },
+  ]);
   const config = (await checked("GET", staff + "/settings", owner)).settings;
   let updated = await checked("PUT", staff + "/settings", owner, {
     ...config,
@@ -692,6 +700,11 @@ test("Private feedback becomes selected public copy, votes, a private task and a
     origins: ["https://delta.example.org", "https://portal.example.org"],
   });
   const shared = await checked("GET", publicPath + "/board");
+  assert.deepEqual(privatePreview.columns, shared);
+  const publicPreview = await checked("GET", previewPath, owner);
+  assert.equal(publicPreview.publicRead, true);
+  assert.equal(publicPreview.boardShared, true);
+  assert.deepEqual(publicPreview.columns, shared);
   assert.deepEqual(shared[0].cards, [{ title: "Vistas guardadas" }]);
   assert.doesNotMatch(
     JSON.stringify([...published, ...shared]),
@@ -746,6 +759,7 @@ test("Private feedback becomes selected public copy, votes, a private task and a
     403,
   );
   await checked("GET", staff + "/board", owner, undefined, 403);
+  await checked("GET", previewPath, owner, undefined, 403);
   const cred = updated.credentials.find(
     (c: { revoked: boolean }) => !c.revoked,
   );

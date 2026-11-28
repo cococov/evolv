@@ -33,7 +33,7 @@ Si esos puertos están ocupados, ejecuta `EVOLV_DEMO_PORT=14209 pnpm run setup` 
 1. En Demo Alpha, entra con `alphaPassword` de `.local/demo.json`. Abre **Feedback** y envía un informe ficticio.
 2. En el panel, entra con Discord y selecciona **Demo Alpha → Feedback**. Pulsa **Convertir en solicitud**, escribe el título y la descripción que pueden ver los participantes y publica la solicitud.
 3. En Alpha, abre **Solicitudes**, vota y escribe un comentario en el detalle. En el panel puedes moderar el comentario, ver el total de votos y llevar la solicitud al tablero.
-4. En **Tablero**, asigna la tarjeta a un miembro, añade etiquetas y elige su prioridad. Muévela por arrastre o abre su detalle y elige **Columna** y **Posición**. Recarga para comprobar el orden.
+4. En **Tablero**, asigna la tarjeta a un miembro, añade etiquetas y elige su prioridad. Muévela por arrastre o abre su detalle y elige **Columna** y **Posición**. Abre **Vista previa pública** para ver las columnas y los títulos que marcaste para compartir. Puedes revisar la vista previa aunque el tablero siga siendo privado.
 5. En **Roadmap**, crea un borrador con texto público, elige el horizonte y vincula la tarjeta. Pulsa **Publicar**. Abre **Roadmap** en Alpha para ver el resultado.
 6. Demo Beta usa el código de un solo uso de `.local/beta-code`. Su bandeja y su tablero son independientes. El panel ofrece una **Vista global** con filtros por proyecto, módulo y estado. El lector de la demo tiene acceso únicamente a Alpha.
 

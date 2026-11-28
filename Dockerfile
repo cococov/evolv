@@ -26,7 +26,7 @@ COPY --from=dependencies /srv/evolv/node_modules ./node_modules
 COPY package.json ./
 COPY apps/api apps/api
 COPY apps/production.ts apps/production.ts
-COPY apps/admin/index.html apps/admin/style.css apps/admin/serve.ts apps/admin/
+COPY apps/admin/index.html apps/admin/favicon.svg apps/admin/style.css apps/admin/serve.ts apps/admin/
 COPY --from=build /srv/evolv/dist/admin.js ./dist/admin.js
 COPY --from=build /srv/evolv/dist/embed ./dist/embed
 COPY packages/sdk/src/contracts.ts packages/sdk/src/contracts.ts
