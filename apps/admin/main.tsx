@@ -8,6 +8,8 @@ import type { Source } from "./dialogs.tsx";
 import { type Project, formData } from "./resources.tsx";
 import { Feedback, Overview, Roadmap, RequestDetails } from "./workflows.tsx";
 import { SettingsView, NewProject } from "./settings.tsx";
+import { ThemePicker } from "./theme.tsx";
+import { PublicBoardPreview } from "./preview.tsx";
 const api = "/v1/admin";
 const states = {
   pending: tr("En revisión"),
@@ -197,13 +199,13 @@ function Requests({
   );
 }
 const views = {
-  tablero: tr("Tablero"),
-  solicitudes: tr("Solicitudes"),
-  feedback: "Feedback",
-  roadmap: "Roadmap",
-  global: tr("Vista global"),
-  ajustes: tr("Configuración"),
-};
+  tablero: { name: tr("Tablero"), icon: "board" },
+  solicitudes: { name: tr("Solicitudes"), icon: "inbox" },
+  feedback: { name: "Feedback", icon: "feedback" },
+  roadmap: { name: "Roadmap", icon: "roadmap" },
+  global: { name: tr("Vista global"), icon: "overview" },
+  ajustes: { name: tr("Configuración"), icon: "settings" },
+} as const;
 const currentView = () => location.hash.slice(1) || "tablero";
 function Panel() {
   const [signedIn, setSignedIn] = useState<boolean | null>(null),
@@ -342,35 +344,22 @@ function Panel() {
               </label>
             </>
           )}
-          <select
-            className="language"
-            aria-label="Idioma / Language"
-            value={language}
-            onChange={(e) => {
-              const u = new URL(location.href);
-              u.searchParams.set("lang", e.target.value);
-              location.assign(u.href);
-            }}
-          >
-            <option value="es">ES</option>
-            <option value="en">EN</option>
-          </select>
-          {signedIn && (
-            <>
-              <nav aria-label={tr("Navegación del proyecto")}>
-                {Object.entries(views)
-                  .filter(([v]) => v !== "ajustes" || selected?.canManage)
-                  .map(([v, name]) => (
-                    <a
-                      key={v}
-                      href={"#" + v}
-                      aria-current={view === v ? "page" : undefined}
-                      onClick={() => setSource(null)}
-                    >
-                      {name}
-                    </a>
-                  ))}
-              </nav>
+          <div className="header-tools">
+            <ThemePicker />
+            <select
+              className="language"
+              aria-label="Idioma / Language"
+              value={language}
+              onChange={(e) => {
+                const u = new URL(location.href);
+                u.searchParams.set("lang", e.target.value);
+                location.assign(u.href);
+              }}
+            >
+              <option value="es">ES</option>
+              <option value="en">EN</option>
+            </select>
+            {signedIn && (
               <button
                 className="exit"
                 title={tr("Cerrar sesión")}
@@ -390,9 +379,33 @@ function Panel() {
               >
                 <Icon name="logout" size={17} />
               </button>
-            </>
-          )}
+            )}
+          </div>
         </div>
+        {signedIn && (
+          <nav
+            className="project-nav"
+            aria-label={tr("Navegación del proyecto")}
+          >
+            {Object.entries(views)
+              .filter(([v]) => v !== "ajustes" || selected?.canManage)
+              .map(([v, { name, icon }]) => (
+                <a
+                  key={v}
+                  href={"#" + v}
+                  aria-current={
+                    (view === "publico" ? "tablero" : view) === v
+                      ? "page"
+                      : undefined
+                  }
+                  onClick={() => setSource(null)}
+                >
+                  <Icon name={icon} size={16} />
+                  {name}
+                </a>
+              ))}
+          </nav>
+        )}
       </header>
       <main className={signedIn ? "workspace" : "login"}>
         {error && (
@@ -478,6 +491,8 @@ function Panel() {
           ) : (
             <p>{tr("Roadmap deshabilitado.")}</p>
           )
+        ) : view === "publico" && selected.kanban ? (
+          <PublicBoardPreview key={key} project={selected} call={call} />
         ) : view !== "solicitudes" ? (
           selected.kanban ? (
             <Kanban

@@ -7,6 +7,7 @@ export function registerPanel(app: FastifyInstance) {
     return reply.type("text/html").send(html);
   });
   for (const [url, file, type] of [
+    ["/favicon.svg", "apps/admin/favicon.svg", "image/svg+xml"],
     ["/app.js", "dist/admin.js", "application/javascript"],
     ["/app.css", "apps/admin/style.css", "text/css"],
   ]) {

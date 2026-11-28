@@ -95,6 +95,17 @@ try {
       headers: { ...start.headers(), location: callback.href },
     });
   });
+  const theme = panel.getByRole("combobox", { name: "Tema", exact: true });
+  await theme.selectOption("dark");
+  await panel.reload();
+  await expect(theme).toHaveValue("dark");
+  await expect(panel.locator("html")).toHaveCSS("color-scheme", "dark");
+  await theme.selectOption("light");
+  await expect(panel.locator("html")).toHaveCSS("color-scheme", "light");
+  const icon = await panel.locator('link[rel="icon"]').getAttribute("href");
+  expect(
+    (await panel.request.get(panelUrl + icon)).headers()["content-type"],
+  ).toContain("image/svg+xml");
   await panel.getByRole("link", { name: "Continuar con Discord" }).click();
   await expect(
     panel.getByRole("heading", { name: "Tablero Kanban" }),
@@ -109,7 +120,16 @@ try {
   await panel
     .getByLabel("Descripción", { exact: true })
     .fill("Detalle interno de prueba");
+  await panel
+    .getByLabel("Título para el tablero compartido", { exact: true })
+    .fill("Una mejora para todos");
   await panel.getByRole("button", { name: "Crear tarjeta" }).click();
+  await panel.getByRole("link", { name: "Vista previa pública" }).click();
+  await expect(panel.getByText("Una mejora para todos")).toBeVisible();
+  await expect(panel.getByText("Detalle interno de prueba")).toHaveCount(0);
+  await expect(panel.getByText("Verificar tablero")).toHaveCount(0);
+  await accessibility(panel, "Vista previa pública");
+  await panel.getByRole("link", { name: "Volver al tablero" }).click();
   await panel
     .getByRole("button", { name: /Verificar tablero/ })
     .dragTo(area.getByRole("button", { name: "Añadir tarjeta" }));
@@ -343,6 +363,7 @@ try {
   await accessibility(panel, "Integración por proyecto");
   await panel.getByRole("link", { name: "Roadmap" }).click();
   await gamma.close();
+  await theme.selectOption("system");
   await panel.getByLabel("Idioma / Language").selectOption("en");
   await expect(panel.getByRole("button", { name: "New entry" })).toBeVisible();
   await panel.emulateMedia({ colorScheme: "dark" });

@@ -4,6 +4,16 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>Evolv · Panel</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <script>
+      try {
+        const theme = localStorage.getItem("evolv-theme");
+        if (theme === "dark" || theme === "light")
+          document.documentElement.dataset.theme = theme;
+      } catch {
+        /* Use the system theme when storage is unavailable. */
+      }
+    </script>
     <link rel="stylesheet" href="/app.css" />
   </head>
   <body>

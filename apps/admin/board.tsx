@@ -176,18 +176,24 @@ export function Kanban({
             {!editable && " " + tr("· Solo lectura")}
           </p>
         </div>
-        {editable && (
-          <button
-            className="primary"
-            disabled={!board || busy}
-            onClick={() =>
-              open({ kind: "card", columnId: board!.columns[0].id })
-            }
-          >
-            <Icon name="plus" />
-            {tr("Nueva tarjeta")}
-          </button>
-        )}
+        <div className="heading-actions">
+          <a className="secondary" href="#publico">
+            <Icon name="eye" size={17} />
+            {tr("Vista previa pública")}
+          </a>
+          {editable && (
+            <button
+              className="primary"
+              disabled={!board || busy}
+              onClick={() =>
+                open({ kind: "card", columnId: board!.columns[0].id })
+              }
+            >
+              <Icon name="plus" />
+              {tr("Nueva tarjeta")}
+            </button>
+          )}
+        </div>
       </div>
       <div className="toolbar">
         <div className="search-box">

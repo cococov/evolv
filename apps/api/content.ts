@@ -111,6 +111,28 @@ async function roadLinks(
 }
 const roadBody = () =>
   T.Object({ ...roadFields, clientId: T.Optional(S.uuid) }, strict);
+const preview = T.Object({
+  columns: S.sharedBoard,
+  ...T.Pick(S.config, ["boardShared", "publicRead", "accent", "locale"])
+    .properties,
+});
+export type BoardPreview = Static<typeof preview>;
+
+async function sharedColumns(db: PoolClient, project: string) {
+  const result = await db.query<S.SharedBoard[number]>(
+    `SELECT col.id, col.title,
+       COALESCE(json_agg(json_build_object('title', c.public_title) ORDER BY c.position)
+         FILTER (WHERE c.id IS NOT NULL), '[]') AS cards
+     FROM board_columns col
+     LEFT JOIN board_cards c ON (c.project, c.column_id) = (col.project, col.id)
+       AND c.public_title IS NOT NULL
+     WHERE col.project = $1
+     GROUP BY col.id, col.title, col.position ORDER BY col.position`,
+    [project],
+  );
+  return result.rows;
+}
+
 export function registerContent(app: FastifyInstance) {
   function route<B extends TSchema>(
     method: "GET" | "POST" | "PUT" | "DELETE",
@@ -521,12 +543,30 @@ export function registerContent(app: FastifyInstance) {
       transaction(async (db) => {
         const { project } = r.params as typeof S.params.static;
         await participant(db, r, project, false, "kanban");
-        return (
-          await db.query(
-            `SELECT col.id,col.title,COALESCE(json_agg(json_build_object('title',c.public_title) ORDER BY c.position) FILTER(WHERE c.id IS NOT NULL),'[]') AS cards FROM board_columns col LEFT JOIN board_cards c ON (c.project,c.column_id)=(col.project,col.id) AND c.public_title IS NOT NULL WHERE col.project=$1 GROUP BY col.id,col.title,col.position ORDER BY col.position`,
-            [project],
-          )
-        ).rows;
+        return sharedColumns(db, project);
+      }),
+  );
+  app.get(
+    staffBase + "/board/preview",
+    {
+      schema: {
+        params: S.params,
+        security: staffOnly,
+        response: { 200: preview },
+      },
+    },
+    (r) =>
+      transaction(async (db) => {
+        const { project } = r.params as typeof S.params.static;
+        const { scope } = await projectAccess(r, project, false, db);
+        if (!scope.kanban) throw failure(403, "Kanban deshabilitado.");
+        return {
+          columns: await sharedColumns(db, project),
+          boardShared: scope.board_shared,
+          publicRead: scope.public_read,
+          accent: scope.accent,
+          locale: scope.locale,
+        };
       }),
   );
   const filters = T.Object(
