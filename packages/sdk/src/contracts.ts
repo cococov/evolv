@@ -33,6 +33,9 @@ export const record = T.Object({
     T.Literal("rejected"),
   ]),
   development: T.String(),
+  onRoadmap: T.Boolean(),
+  tags: T.Array(T.String()),
+  duplicateOf: T.Union([uuid, T.Null()]),
   votes: T.Integer(),
   voted: T.Boolean(),
   created: T.String(),
@@ -44,3 +47,70 @@ export const session = T.Object({
 export type Suggestion = Static<typeof record>;
 export type Submission = Static<typeof submission>;
 export type Session = Static<typeof session>;
+export const tags = T.Array(nonblank(32), { maxItems: 12, uniqueItems: true });
+export const category = T.Union([
+  T.Literal("problem"),
+  T.Literal("idea"),
+  T.Literal("comment"),
+]);
+export const horizon = T.Union([
+  T.Literal("now"),
+  T.Literal("next"),
+  T.Literal("later"),
+]);
+export const feedbackSubmission = T.Object(
+  { ...submission.properties, category },
+  obj,
+);
+export const commentSubmission = T.Object(
+  { body: nonblank(1500), clientId: uuid },
+  obj,
+);
+export const commentRecord = T.Object({
+  id: uuid,
+  body: T.String(),
+  moderation: record.properties.moderation,
+  created: T.String(),
+});
+export const publicRoadmap = T.Object({
+  id: uuid,
+  title: T.String(),
+  description: T.String(),
+  horizon,
+});
+export const sharedBoard = T.Array(
+  T.Object({
+    id: uuid,
+    title: T.String(),
+    cards: T.Array(T.Object({ title: T.String() })),
+  }),
+);
+export const config = T.Object({
+  requests: T.Boolean(),
+  voting: T.Boolean(),
+  publicRead: T.Boolean(),
+  feedback: T.Boolean(),
+  comments: T.Boolean(),
+  kanban: T.Boolean(),
+  roadmap: T.Boolean(),
+  boardShared: T.Boolean(),
+  anonymousFeedback: T.Boolean(),
+  submissions: T.Boolean(),
+  locale: T.Union([T.Literal("en"), T.Literal("es")]),
+  accent: T.String(),
+});
+export const searchPage = T.Object(
+  {
+    ...page.properties,
+    q: T.Optional(T.String({ maxLength: 120 })),
+    tag: T.Optional(T.String({ maxLength: 32 })),
+    moderation: T.Optional(record.properties.moderation),
+    sort: T.Optional(T.Union([T.Literal("recent"), T.Literal("votes")])),
+  },
+  obj,
+);
+export type FeedbackSubmission = Static<typeof feedbackSubmission>;
+export type RoadmapEntry = Static<typeof publicRoadmap>;
+export type Comment = Static<typeof commentRecord>;
+export type SharedBoard = Static<typeof sharedBoard>;
+export type Config = Static<typeof config>;

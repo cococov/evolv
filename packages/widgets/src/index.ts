@@ -1,64 +1,9 @@
-import { createClient, type Options, type Suggestion } from "@evolv/sdk";
-export interface WidgetOptions extends Options {
-  locale?: "es" | "en" | "pt";
-  theme?: { accent?: string; mode?: "light" | "dark" | "system" };
-}
-const strings = {
-  es: [
-    "Solicitudes",
-    "Nueva solicitud",
-    "Título",
-    "Descripción",
-    "Enviar a revisión",
-    "En revisión",
-    "Aprobada",
-    "Rechazada",
-    "Votar",
-    "Retirar voto",
-    "Todavía no hay solicitudes.",
-    "Solicitud enviada",
-    "Anterior",
-    "Siguiente",
-    "Cargando…",
-    "Actualizar",
-  ],
-  pt: [
-    "Solicitações",
-    "Nova solicitação",
-    "Título",
-    "Descrição",
-    "Enviar para revisão",
-    "Em revisão",
-    "Aprovada",
-    "Rejeitada",
-    "Votar",
-    "Retirar voto",
-    "Ainda não há solicitações.",
-    "Solicitação enviada",
-    "Anterior",
-    "Próxima",
-    "Carregando…",
-    "Atualizar",
-  ],
-  en: [
-    "Requests",
-    "New request",
-    "Title",
-    "Description",
-    "Submit for review",
-    "Pending review",
-    "Approved",
-    "Rejected",
-    "Vote",
-    "Remove vote",
-    "No requests yet.",
-    "Request submitted",
-    "Previous",
-    "Next",
-    "Loading…",
-    "Refresh",
-  ],
-};
+import { message, errorMessage } from "./messages.js";
+import { createClient, type Suggestion } from "@evolv/sdk";
+import { element, label, type WidgetOptions } from "./surface.js";
+import { voteButton } from "./votebutton.js";
+import { commentThread } from "./comments.js";
+export type { WidgetOptions } from "./surface.js";
 class EvolvRequests extends HTMLElement {}
 if (!customElements.get("evolv-requests"))
   customElements.define("evolv-requests", EvolvRequests);
@@ -66,8 +11,15 @@ export function mount(target: Element, options: WidgetOptions) {
   const host = document.createElement("evolv-requests"),
     root = host.attachShadow({ mode: "open" });
   target.append(host);
-  const client = createClient(options),
-    t = strings[options.locale ?? "es"];
+  const client = createClient(options);
+  let locale = options.locale ?? "es";
+  const t = (key: string) => message(locale, key);
+  let comments = false;
+  const filters: {
+    q?: string;
+    tag?: string;
+    moderation?: Suggestion["moderation"];
+  } = {};
   let voting = true,
     offset = 0,
     revision = 0,
@@ -80,76 +32,126 @@ export function mount(target: Element, options: WidgetOptions) {
   if (options.theme?.accent)
     host.style.setProperty("--accent", options.theme.accent);
   const get = <E extends HTMLElement>(s: string) => root.querySelector<E>(s)!;
-  get("h2").textContent = t[0];
-  get("strong").textContent = t[1];
-  root.querySelectorAll("span").forEach((v, i) => (v.textContent = t[i + 2]));
-  get("form button").textContent = t[4];
-  get("#refresh").textContent = t[15];
+  const search = element("input"),
+    tagInput = element("input"),
+    state = element("select"),
+    filtersForm = element("form");
+  function translate(next: typeof locale) {
+    locale = next;
+    host.lang = locale;
+    get("h2").textContent = t("Solicitudes");
+    get("strong").textContent = t("Nueva solicitud");
+    root
+      .querySelectorAll("form:first-of-type label span")
+      .forEach((v, i) => (v.textContent = t(["Título", "Descripción"][i])));
+    get("form button").textContent = t("Enviar a revisión");
+    get("#refresh").textContent = t("Actualizar");
+    prev.textContent = t("Anterior");
+    nextPage.textContent = t("Siguiente");
+    state.replaceChildren();
+    state.add(new Option(t("Todos"), ""));
+    ["pending", "approved", "rejected"].forEach((s, i) =>
+      state.add(new Option(t(["En revisión", "Aprobada", "Rechazada"][i]), s)),
+    );
+    filtersForm.replaceChildren(
+      label(t("Buscar solicitudes"), search),
+      label(t("Etiqueta"), tagInput),
+      label(t("Moderación"), state),
+      element("button", t("Buscar")),
+    );
+  }
+  get("#refresh").after(filtersForm);
+  filtersForm.onsubmit = (e) => {
+    e.preventDefault();
+    offset = 0;
+    filters.q = search.value;
+    filters.tag = tagInput.value;
+    filters.moderation = state.value as Suggestion["moderation"];
+    void refresh();
+  };
   const status = get("p"),
     list = get("section"),
     form = get<HTMLFormElement>("form"),
     prev = get<HTMLButtonElement>("nav button"),
-    next = get<HTMLButtonElement>("nav button:last-child");
-  prev.textContent = t[12];
-  next.textContent = t[13];
+    nextPage = get<HTMLButtonElement>("nav button:last-child");
+  translate(locale);
   function card(row: Suggestion) {
     const el = document.createElement("article");
     el.innerHTML =
       "<details><summary></summary><p></p></details><small></small><button></button>";
     el.querySelector("summary")!.textContent = row.title;
     el.querySelector("p")!.textContent = row.description;
-    el.querySelector("small")!.textContent =
-      t[{ pending: 5, approved: 6, rejected: 7 }[row.moderation]];
-    const btn = el.querySelector("button")!;
-    const label = (v: boolean, n: number) => {
-      btn.textContent = (v ? t[9] : t[8]) + " · " + n;
-      btn.setAttribute("aria-pressed", String(v));
+    el.querySelector("small")!.textContent = t(
+      { pending: "En revisión", approved: "Aprobada", rejected: "Rechazada" }[
+        row.moderation
+      ],
+    );
+    const detail = el.querySelector("details")!;
+    if (row.tags?.length) detail.append(element("small", row.tags.join(" · ")));
+    const stages: Record<string, string> = {
+      backlog: t("Pendiente"),
+      planned: t("Planificada"),
+      in_progress: t("En desarrollo"),
+      done: t("Terminada"),
     };
-    label(row.voted, row.votes);
-    btn.hidden = !voting || row.moderation !== "approved";
-    btn.onclick = async () => {
-      btn.disabled = true;
-      label(!row.voted, row.votes + (row.voted ? -1 : 1));
-      try {
-        await client.vote(row.id, !row.voted);
-        await refresh();
-      } catch (e) {
-        label(row.voted, row.votes);
-        await refresh(String(e));
-      } finally {
-        btn.disabled = false;
-      }
-    };
+    detail.append(element("small", stages[row.development] ?? row.development));
+    if (row.onRoadmap)
+      detail.append(element("small", t("Publicada en el roadmap")));
+    if (row.duplicateOf)
+      detail.append(element("small", t("Solicitud duplicada")));
+    if (comments && row.moderation === "approved") {
+      detail.ontoggle = () => {
+        if (detail.open && !detail.querySelector("section"))
+          detail.append(commentThread(client, row.id, locale));
+      };
+    }
+    const placeholder = el.querySelector("button")!;
+    if (voting && row.moderation === "approved")
+      placeholder.replaceWith(
+        voteButton(
+          client,
+          row,
+          { vote: t("Votar"), remove: t("Retirar voto") },
+          (e) => {
+            status.textContent = errorMessage(locale, e);
+          },
+        ),
+      );
+    else placeholder.remove();
     return el;
   }
   async function refresh(message = "") {
     const seq = ++revision;
-    status.textContent = t[14];
+    status.textContent = t("Cargando…");
     try {
       const config = await client.config();
       if (closed || seq !== revision) return;
-      form.hidden = !config.requests;
+      const requestedLocale = options.locale ?? config.locale;
+      if (requestedLocale !== locale) translate(requestedLocale);
+      form.hidden = !config.requests || !config.submissions;
+      filtersForm.hidden = !config.requests;
+      comments = config.comments;
+      host.style.setProperty(
+        "--accent",
+        options.theme?.accent ?? config.accent,
+      );
       voting = config.voting;
       if (!config.requests) {
         list.replaceChildren();
-        status.textContent =
-          options.locale === "en"
-            ? "Requests disabled"
-            : options.locale === "pt"
-              ? "Solicitações desativadas"
-              : "Solicitudes deshabilitadas";
+        status.textContent = t("Solicitudes deshabilitadas");
         return;
       }
-      const rows = await client.list(offset);
+      const rows = await client.list(offset, filters);
       if (closed || seq !== revision) return;
       list.replaceChildren(...rows.map(card));
-      status.textContent = message || (rows.length ? "" : t[10]);
+      status.textContent =
+        message || (rows.length ? "" : t("Todavía no hay solicitudes."));
       prev.disabled = offset === 0;
-      next.disabled = rows.length < 25;
+      nextPage.disabled = rows.length < 25;
     } catch (e) {
       if (!closed && seq === revision) {
         list.replaceChildren();
-        status.textContent = String(e);
+        status.textContent = errorMessage(locale, e);
       }
     }
   }
@@ -157,7 +159,7 @@ export function mount(target: Element, options: WidgetOptions) {
     offset = Math.max(0, offset - 25);
     void refresh();
   };
-  next.onclick = () => {
+  nextPage.onclick = () => {
     offset += 25;
     void refresh();
   };
@@ -181,9 +183,9 @@ export function mount(target: Element, options: WidgetOptions) {
       clientId = crypto.randomUUID();
       offset = 0;
       host.dispatchEvent(new CustomEvent("evolv:submitted", { bubbles: true }));
-      await refresh(t[11]);
+      await refresh(t("Solicitud enviada"));
     } catch (e) {
-      status.textContent = String(e);
+      status.textContent = errorMessage(locale, e);
     } finally {
       btn.disabled = false;
     }

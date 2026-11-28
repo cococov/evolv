@@ -2,7 +2,7 @@
 
 ## Registrar un proyecto
 
-Un propietario autenticado usa `POST /v1/admin/projects` con `key`, `name` y `origin` exacto. La respuesta 201 contiene el identificador y una credencial aleatoria que se entrega una vez. Guarda esa credencial directamente en el almacén privado del backend consumidor. El panel de fase 1 permite seleccionar proyectos y moderar. El alta se realiza mediante HTTP. El bootstrap ya registra las dos demos.
+Un propietario autenticado usa `POST /v1/admin/projects` con `key`, `name` y `origin` exacto. La respuesta 201 contiene el identificador y una credencial aleatoria que se entrega una vez. Guarda esa credencial directamente en el almacén privado del backend consumidor. En el selector del panel, el propietario puede elegir **Nuevo proyecto** y guardar la credencial que se muestra una vez. El bootstrap ya registra las dos demos.
 
 El contrato navegable como JSON está en [OpenAPI local](http://localhost:4099/openapi.json). El prefijo de participación es `/v1/projects/{project}`. El de administración es `/v1/admin`. El panel envía su cookie de sesión. Las escrituras administrativas requieren el encabezado `Origin` del panel. Los participantes y las integraciones envían `Authorization: Bearer …`. Los cuerpos de escritura con datos usan JSON.
 
@@ -79,8 +79,83 @@ El componente emite el evento evolv:submitted al crear una solicitud. La lista p
 
 ## Configuración y operación local
 
-DATABASE_URL apunta a PostgreSQL. ADMIN_ORIGIN identifica el origen exacto del panel. pnpm run setup escribe ambas variables en .local/runtime.env para el lanzador local. El proyecto empieza con requests y voting activos, lectura privada y un único origen registrado. La API exige requests para votar. Una identidad admite hasta 60 escrituras de participación por minuto y proyecto. Hay además un límite de 300 peticiones por IP y minuto y 10 intentos administrativos por IP y minuto.
+DATABASE_URL apunta a PostgreSQL. ADMIN_ORIGIN identifica el origen exacto del panel. pnpm run setup escribe ambas variables en .local/runtime.env para el lanzador local. El proyecto empieza con todos los módulos activos, lectura privada y un origen. En Configuración se pueden registrar hasta doce orígenes exactos. La API exige requests para votar. El límite inicial es de 60 escrituras por identidad, minuto y proyecto. Hay además un límite de 300 peticiones por IP y minuto y 10 intentos administrativos por IP y minuto.
 
 Las demos usan cookies de primera parte HttpOnly y SameSite=Strict, y verifican Origin en los POST. Los componentes llaman a Evolv con bearer y credentials: omit. En producción se requieren HTTPS, cookies Secure del consumidor y orígenes exactos. En CSP del consumidor permite el origen Evolv en connect-src, el bundle servido por el consumidor en script-src y los estilos del widget según su política de style-src. El estilo inline del Shadow DOM requerirá adaptación para políticas estrictas con nonce. Los ejemplos de autenticación y el launcher están limitados a loopback.
 
-Para detener PostgreSQL local ejecuta `pg_ctl -D .local/postgres -m fast -w stop`. El siguiente setup lo inicia y valida los checksums de migraciones. Para ensayar copias, utiliza pg_dump con formato custom y restaura con pg_restore en una base vacía y separada. Protege los backups como la base original. Antes de un piloto se debe ensayar restauración y migración con el rol de servicio previsto. El procedimiento de privacidad previsto exportará por identidad y proyecto, eliminará sesiones y votos del sujeto, y anonimizará su contenido conservado y referencias de auditoría. La automatización de esas operaciones queda para fase 4.
+Para detener PostgreSQL local ejecuta `pg_ctl -D .local/postgres -m fast -w stop`. El siguiente setup lo inicia y valida los checksums de migraciones. Para ensayar copias, utiliza pg_dump con formato custom y restaura con pg_restore en una base vacía y separada. Protege los backups como la base original. Antes de un piloto se debe ensayar restauración y migración con el rol de servicio previsto. La exportación y el borrado por proyecto se describen en Datos de participantes.
+
+## Componentes del MVP
+
+Los componentes usan Shadow DOM y el mismo cliente HTTP. Elige la entrada que necesita el consumidor. `mount` sigue montando solicitudes en las integraciones existentes.
+
+| Importación | Función | Vista |
+| --- | --- | --- |
+| `@evolv/widgets` | `mount` | Solicitudes, detalle, búsqueda, comentarios y voto |
+| `@evolv/widgets/feedback` | `mountFeedback` | Informe privado con categoría, título y descripción |
+| `@evolv/widgets/vote` | `mountVote` | Voto independiente. Añade `requestId` a las opciones |
+| `@evolv/widgets/kanban` | `mountKanban` | Columnas y títulos públicos compartidos, en modo lectura |
+| `@evolv/widgets/roadmap` | `mountRoadmap` | Publicaciones agrupadas en Ahora, Después y Más adelante |
+| `@evolv/widgets/portal` | `mountPortal` | Navegación entre módulos habilitados. `views` permite elegir y ordenar un subconjunto de `requests`, `feedback`, `kanban` y `roadmap` |
+
+Todas las funciones reciben `(elemento, opciones)` y devuelven `unmount()` y `update(opciones)`. Guarda la nueva instancia que devuelve `update`. Al salir o cambiar de identidad, desmonta el componente y descarta el proveedor de sesión anterior. `locale` admite español e inglés y el tema `light`, `dark` o `system`. El acento y el idioma configurados por proyecto se aplican cuando el consumidor omite su preferencia. El formulario de feedback emite `evolv:feedback` al confirmar un envío. Los eventos carecen de datos de identidad.
+
+El SDK ofrece `feedback`, `comments`, `comment`, `roadmap` y `board`, además de los métodos de solicitudes y votos. `list(offset, { q, tag, moderation, sort })` busca por texto, etiqueta y moderación. `sort` admite `recent` y `votes`. Las listas paginadas del SDK devuelven hasta 25 filas. Para reintentar un envío o comentario conserva su `clientId`.
+
+## Rutas y visibilidad
+
+Consulta los cuerpos, respuestas y errores en `/openapi.json`. En la tabla, **P** representa `/v1/projects/{project}` y **A** representa `/v1/admin/projects/{project}`.
+
+| Operación | Ruta | Autoridad y comportamiento |
+| --- | --- | --- |
+| Enviar feedback | `POST P/feedback` | Participante, o visitante si se habilita feedback anónimo. El contenido entra en la bandeja privada. |
+| Revisar o convertir | `GET A/feedback`, `PUT A/feedback/{id}/state`, `POST A/feedback/{id}/convert` | El lector consulta. El equipo editor elige el texto público de cada conversión. |
+| Consultar y comentar | `GET`, `POST P/requests/{id}/comments` | Solicitud aprobada. Para escribir se requiere una sesión de participante. |
+| Gestionar solicitud y comentarios | `PUT A/requests/{id}/details`, `GET A/requests/{id}/comments`, `PUT A/comments/{id}/moderation` | Etiquetas, desarrollo, duplicado y moderación del comentario. Los votos permanecen asociados a su solicitud original. |
+| Operar el tablero | `GET A/board`, `POST A/board/changes` | Instantánea interna. Cada cambio incluye la `version` leída. Un conflicto devuelve 409. `beforeId: null` mueve al final. |
+| Consultar el tablero compartido | `GET P/board` | Requiere Kanban y tablero compartido habilitados. Devuelve columnas y el `publicTitle` que el equipo eligió para cada tarjeta visible. |
+| Editar y publicar roadmap | `GET`, `POST A/roadmap`, `PUT A/roadmap/{id}`, `PUT A/roadmap/{id}/publication` | Crear guarda un borrador. Editar, publicar o retirar requiere la versión vigente. |
+| Leer roadmap | `GET P/roadmap` | Solo publicaciones. La política de lectura define si se necesita sesión. |
+| Actividad global | `GET /v1/admin/overview` | Solo proyectos autorizados y módulos activos. Acepta `project`, `module`, `state`, `q`, `limit` y `offset`. |
+| Configurar y gestionar acceso | `GET`, `PUT A/settings`, `POST A/members`, `PUT`, `DELETE A/members/{id}`, `POST A/credentials`, `DELETE A/credentials/{id}` | Propietario o administrador del proyecto. Las escrituras incluyen `version`. Para rotar, envía `replace` con el ID de la credencial anterior. |
+
+La configuración inicial exige sesión para participar y leer, revisión de solicitudes y comentarios, y hasta 60 escrituras por identidad y minuto. Los proyectos pueden abrir la lectura, aceptar feedback anónimo, restringir nuevas solicitudes o cambiar la moderación de nuevos envíos. El servidor acepta entre 1 y 120 escrituras por minuto según el proyecto. El feedback también tiene un límite de 30 envíos por IP y minuto. Desactivar un módulo conserva sus registros. Votos y comentarios dependen de solicitudes. Roadmap puede funcionar sin compartir el tablero. Compartir columnas habilita su lectura por la audiencia del proyecto, y una tarjeta necesita un título público escrito explícitamente.
+
+La edición de etiquetas, desarrollo y duplicado usa la `version` de la solicitud administrativa. La revisión de feedback usa la versión de su fila. Para crear un borrador de roadmap se puede enviar un `clientId` estable. Repetirlo con los mismos datos recupera el borrador existente.
+
+## Probar un consumidor nuevo
+
+Demo Gamma es un sitio estático de roadmap público en `examples/demo-gamma`. En el panel crea el proyecto `gamma`, registra `http://localhost:4103` como origen y habilita **Permitir lectura sin sesión**. Crea y publica una entrada. El ejemplo solo necesita la URL pública y el identificador del proyecto.
+
+Desde la raíz, con el entorno compilado, prepara una instalación local del consumidor.
+
+```sh
+mkdir -p .local/gamma/packages .local/gamma/site
+pnpm --dir packages/sdk pack --out "$PWD/.local/gamma/packages/sdk.tgz"
+pnpm --dir packages/widgets pack --out "$PWD/.local/gamma/packages/widgets.tgz"
+cp examples/demo-gamma/main.js examples/demo-gamma/index.html .local/gamma/site/
+(cd .local/gamma && npm init -y >/dev/null && npm install ./packages/sdk.tgz ./packages/widgets.tgz)
+pnpm exec esbuild .local/gamma/site/main.js --bundle --format=esm --outfile=.local/gamma/site/app.js
+python3 -m http.server 4103 --bind localhost --directory .local/gamma/site
+```
+
+Abre `http://localhost:4103`. Cambia el meta `evolv-api` del sitio si usas otro origen para la API. El recorrido automatizado de Chromium compila este mismo ejemplo desde los tarballs y comprueba que Gamma solo muestra su publicación.
+
+## Datos de participantes
+
+El operador de mantenimiento identifica la cuenta por `project`, `source` y `subject`. Comprueba la identidad de la persona mediante el consumidor. Guarda el selector JSON en un archivo privado y apunta `DATABASE_URL` a la base elegida. Un selector ficticio sería `{"project":"alpha","source":"accounts","subject":"demo-member-1"}`. Para desarrollo, Node puede cargar `.local/runtime.env`.
+
+```sh
+node --env-file=.local/runtime.env scripts/participant-data.ts export .local/selector.json .local/export.json
+node --env-file=.local/runtime.env scripts/participant-data.ts erase .local/selector.json
+```
+
+La exportación crea un archivo nuevo con permisos privados. El borrado retira sesiones, votos, comentarios, feedback e identidad del proyecto. Retira y anonimiza las solicitudes del autor, conservando referencias de trabajo y auditoría. Revisa manualmente el texto editorial seleccionado para tarjetas o publicaciones y los plazos de retención de copias de seguridad. El consumidor controla si esa cuenta puede volver a autenticarse. `pnpm run test:operations` prueba la restauración, exportación y borrado en una copia ficticia aislada.
+
+## Checklist del consumidor
+
+- Registrar proyecto, orígenes exactos, módulos y audiencia. Verificar por separado la lectura pública y los envíos anónimos.
+- Guardar la credencial en el backend, resolver el sujeto canónico desde la sesión propia y proteger el intercambio con los controles de esa aplicación.
+- Montar los componentes con la URL pública de la API, configurar CSP y probar login, renovación, cambio de usuario y salida.
+- Probar envío, moderación y publicación con dos cuentas de proyectos distintos. Verificar el proyecto de los resultados, los totales y las vistas embebidas.
+- Ensayar rotación, recuperación desde backup y atención de solicitudes de datos. Revisar el contenido de los paquetes y conservar la configuración específica en el repositorio del consumidor.

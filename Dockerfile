@@ -29,7 +29,7 @@ COPY apps/admin/index.html apps/admin/style.css apps/admin/serve.ts apps/admin/
 COPY --from=build /srv/evolv/dist/admin.js ./dist/admin.js
 COPY packages/sdk/src/contracts.ts packages/sdk/src/contracts.ts
 COPY packages/sdk/package.json packages/sdk/package.json
-COPY scripts/production-setup.ts scripts/production-setup.ts
+COPY scripts/production-setup.ts scripts/participant-data.ts scripts/
 COPY db db
 USER node
 EXPOSE 3000

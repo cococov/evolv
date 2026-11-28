@@ -1,76 +1,22 @@
-import Fastify, { type FastifyRequest } from "fastify";
+import Fastify from "fastify";
 import swagger from "@fastify/swagger";
 import rateLimit from "@fastify/rate-limit";
 import { Type as T } from "@sinclair/typebox";
-import type { PoolClient } from "pg";
+
 import * as S from "../../packages/sdk/src/contracts.ts";
 import { pool, transaction, hash, token } from "./db.ts";
-import { adminSessionDigest, registerDiscord } from "./discord.ts";
-const failure = (statusCode: number, message: string) =>
-  Object.assign(new Error(message), { statusCode });
-const bearer = (r: FastifyRequest) =>
-  hash(
-    /^Bearer ([A-Za-z0-9_-]{43})$/.exec(r.headers.authorization ?? "")?.[1] ??
-      "",
-  );
+import { registerDiscord } from "./discord.ts";
+import { registerBoard } from "./board.ts";
+import { staff, admin, participant, bearer, failure } from "./access.ts";
+import { registerContent } from "./content.ts";
+import { registerSettings, validOrigin } from "./settings.ts";
 const projectPath = "/v1/projects/:project";
 const adminPath = "/v1/admin/projects/:project";
 const empty = T.Null();
-const listFields = `r.id,r.project,r.title,r.description,r.moderation,r.development,r.created,
+const listFields = `r.id,r.project,r.title,r.description,r.moderation,r.development,r.tags,r.duplicate_of AS "duplicateOf",r.created,
+ EXISTS(SELECT FROM roadmap_entries e JOIN projects p ON p.key=e.project WHERE p.roadmap AND e.published AND (e.project,e.request_id)=(r.project,r.id)) AS "onRoadmap",
  (SELECT count(*)::int FROM votes v WHERE (v.project,v.request)=(r.project,r.id)) AS votes,
  EXISTS(SELECT FROM votes v WHERE (v.project,v.request)=(r.project,r.id) AND v.identity=$2) AS voted`;
-async function admin(r: FastifyRequest) {
-  const { rows } = await pool.query(
-    "SELECT a.id,a.owner FROM admin_sessions s JOIN admins a ON a.id=s.admin AND a.discord_id=s.discord_id WHERE s.digest=$1 AND expires>now()",
-    [adminSessionDigest(r)],
-  );
-  if (!rows.length) throw failure(401, "Admin session required");
-  return rows[0];
-}
-async function staff(r: FastifyRequest, project: string, write = false) {
-  const a = await admin(r);
-  const { rows } = await pool.query(
-    "SELECT p.*,m.role FROM projects p LEFT JOIN members m ON m.project=p.key AND m.admin=$2 WHERE key=$1 AND ($3 OR m.admin IS NOT NULL)",
-    [project, a.id, a.owner],
-  );
-  if (!rows.length) throw failure(404, "Project unavailable");
-  if (write && !a.owner && !["admin", "collaborator"].includes(rows[0].role))
-    throw failure(403, "Permission denied");
-  if (!rows[0].requests) throw failure(403, "Requests disabled");
-  return a;
-}
-async function participant(
-  c: PoolClient,
-  r: FastifyRequest,
-  project: string,
-  write: boolean,
-  vote = false,
-) {
-  const {
-    rows: [p],
-  } = await c.query("SELECT * FROM projects WHERE key=$1 FOR SHARE", [project]);
-  if (!p) throw failure(404, "Project unavailable");
-  if (!p.requests || (vote && !p.voting)) throw failure(403, "Module disabled");
-  if (!r.headers.authorization && !write && p.public_read) return null;
-  const {
-    rows: [s],
-  } = await c.query(
-    "SELECT s.identity FROM participant_sessions s JOIN integrations i ON i.digest=s.integration WHERE s.digest=$1 AND s.project=$2 AND s.expires>now() AND NOT i.revoked FOR SHARE OF i,s",
-    [bearer(r), project],
-  );
-  if (!s) throw failure(401, "Participant session required");
-  if (write) {
-    const {
-      rows: [bucket],
-    } = await c.query(
-      `INSERT INTO participation_limits VALUES($1,$2,date_trunc('minute',now()),1)
- ON CONFLICT(project,identity) DO UPDATE SET window_start=EXCLUDED.window_start, used=CASE WHEN participation_limits.window_start=EXCLUDED.window_start THEN participation_limits.used+1 ELSE 1 END RETURNING used`,
-      [project, s.identity],
-    );
-    if (bucket.used > 60) throw failure(429, "Participation limit reached");
-  }
-  return s.identity as string;
-}
 export async function createApi(
   behindProxy = false,
   discordFetch: typeof fetch = fetch,
@@ -109,6 +55,21 @@ export async function createApi(
       security: [{ participant: [] }],
     },
   });
+  app.addHook("onRoute", (route) => {
+    if (route.url.startsWith("/v1/") && route.schema && !route.schema.hide) {
+      const err = T.Object({ message: T.String(), requestId: T.String() });
+      route.schema.response = {
+        400: err,
+        401: err,
+        403: err,
+        404: err,
+        409: err,
+        429: err,
+        500: err,
+        ...(route.schema.response as Record<string, unknown> | undefined),
+      };
+    }
+  });
   await app.register(rateLimit, { max: 300, timeWindow: "1 minute" });
   app.addHook("onRequest", async (r, reply) => {
     reply
@@ -126,7 +87,7 @@ export async function createApi(
     const project = (r.params as { project?: string })?.project;
     if (project && r.url.startsWith("/v1/projects/")) {
       const { rowCount } = await pool.query(
-        "SELECT FROM projects WHERE key=$1 AND origin=$2",
+        "SELECT FROM projects WHERE key=$1 AND (origin=$2 OR $2=ANY(extra_origins))",
         [project, origin],
       );
       if (!rowCount) throw failure(403, "Origin denied");
@@ -143,6 +104,16 @@ export async function createApi(
   });
   app.setErrorHandler((err: any, r, reply) => {
     const status = err.statusCode ?? 500;
+    if (status >= 500)
+      console.error(
+        JSON.stringify({
+          event: "api.error",
+          requestId: r.id,
+          method: r.method,
+          route: r.routeOptions.url,
+          status,
+        }),
+      );
     reply.code(status).send({
       message:
         status >= 500
@@ -165,6 +136,9 @@ export async function createApi(
     app.swagger(),
   );
   registerDiscord(app, discordFetch);
+  registerBoard(app);
+  registerContent(app);
+  registerSettings(app);
   app.get(
     "/v1/admin/session",
     { schema: { security: [{ admin: [] }], response: { 204: empty } } },
@@ -188,6 +162,11 @@ export async function createApi(
               voting: T.Boolean(),
               public_read: T.Boolean(),
               canModerate: T.Boolean(),
+              canManage: T.Boolean(),
+              feedback: T.Boolean(),
+              kanban: T.Boolean(),
+              roadmap: T.Boolean(),
+              comments: T.Boolean(),
             }),
           ),
         },
@@ -197,7 +176,7 @@ export async function createApi(
       const a = await admin(r);
       return (
         await pool.query(
-          `SELECT p.key,p.name,p.requests,p.voting,p.public_read,($1 OR m.role IN ('admin','collaborator')) AS "canModerate" FROM projects p LEFT JOIN members m ON m.project=p.key AND m.admin=$2 WHERE $1 OR m.admin IS NOT NULL ORDER BY name,p.key LIMIT $3 OFFSET $4`,
+          `SELECT p.key,p.name,p.requests,p.voting,p.public_read,p.feedback,p.kanban,p.roadmap,p.comments,($1 OR m.role='admin') AS "canManage",($1 OR m.role IN ('admin','collaborator')) AS "canModerate" FROM projects p LEFT JOIN members m ON m.project=p.key AND m.admin=$2 WHERE $1 OR m.admin IS NOT NULL ORDER BY name,p.key LIMIT $3 OFFSET $4`,
           [
             a.owner,
             a.id,
@@ -215,11 +194,7 @@ export async function createApi(
         security: [],
         params: S.params,
         response: {
-          200: T.Object({
-            requests: T.Boolean(),
-            voting: T.Boolean(),
-            publicRead: T.Boolean(),
-          }),
+          200: S.config,
         },
       },
     },
@@ -227,7 +202,7 @@ export async function createApi(
       const {
         rows: [p],
       } = await pool.query(
-        'SELECT requests,voting,public_read AS "publicRead" FROM projects WHERE key=$1',
+        'SELECT requests,voting,public_read AS "publicRead",feedback,comments,kanban,roadmap,board_shared AS "boardShared",anonymous_feedback AS "anonymousFeedback",submissions,locale,accent FROM projects WHERE key=$1',
         [(r.params as typeof S.params.static).project],
       );
       if (!p) throw failure(404, "Project unavailable");
@@ -258,21 +233,7 @@ export async function createApi(
         name: string;
         origin: string;
       };
-      let u: URL;
-      try {
-        u = new URL(origin);
-      } catch {
-        throw failure(400, "Invalid origin");
-      }
-      if (
-        u.origin !== origin ||
-        !(
-          u.protocol === "https:" ||
-          (u.protocol === "http:" &&
-            ["localhost", "127.0.0.1"].includes(u.hostname))
-        )
-      )
-        throw failure(400, "Invalid origin");
+      if (!validOrigin(origin)) throw failure(400, "Invalid origin");
       const credential = token();
       await transaction(async (c) => {
         const { rowCount } = await c.query(
@@ -355,7 +316,7 @@ export async function createApi(
         const {
           rows: [row],
         } = await c.query(
-          `INSERT INTO requests(project,author,client_id,title,description) VALUES($1,$2,$3,$4,$5)
+          `INSERT INTO requests(project,author,client_id,title,description,moderation) SELECT key,$2,$3,$4,$5,CASE WHEN review_requests THEN 'pending' ELSE 'approved' END FROM projects WHERE key=$1
  ON CONFLICT(project,author,client_id) DO UPDATE SET client_id=excluded.client_id RETURNING id,title,description`,
           [project, identity, b.clientId, b.title, b.description],
         );
@@ -373,18 +334,27 @@ export async function createApi(
         schema: {
           security: [{ participant: [] }, {}],
           params: detail ? S.item : S.params,
-          querystring: S.page,
+          querystring: S.searchPage,
           response: { 200: detail ? S.record : T.Array(S.record) },
         },
       },
       async (r) =>
         transaction(async (c) => {
           const { project, id } = r.params as typeof S.item.static;
-          const q = r.query as typeof S.page.static;
+          const q = r.query as typeof S.searchPage.static;
           const identity = await participant(c, r, project, false);
           const { rows } = await c.query(
-            `SELECT ${listFields} FROM requests r WHERE r.project=$1 AND (moderation='approved' OR author=$2) AND ($3::uuid IS NULL OR id=$3) ORDER BY created DESC,id LIMIT $4 OFFSET $5`,
-            [project, identity, id ?? null, q.limit ?? 25, q.offset ?? 0],
+            `SELECT ${listFields} FROM requests r WHERE r.project=$1 AND (moderation='approved' OR author=$2) AND ($3::uuid IS NULL OR id=$3) AND ($6::text IS NULL OR strpos(lower(title || ' ' || description),lower($6))>0) AND ($7::text IS NULL OR $7=ANY(tags)) AND ($8::text IS NULL OR moderation=$8) ORDER BY ${q.sort === "votes" ? "votes DESC," : ""}created DESC,id LIMIT $4 OFFSET $5`,
+            [
+              project,
+              identity,
+              id ?? null,
+              q.limit ?? 25,
+              q.offset ?? 0,
+              q.q ?? null,
+              q.tag ?? null,
+              q.moderation ?? null,
+            ],
           );
           if (detail && !rows.length) throw failure(404, "Request unavailable");
           return detail ? rows[0] : rows;
@@ -400,7 +370,7 @@ export async function createApi(
         if (r.body !== undefined) throw failure(400, "Unexpected body");
         const { project, id } = r.params as typeof S.item.static;
         await transaction(async (c) => {
-          const identity = await participant(c, r, project, true, true);
+          const identity = await participant(c, r, project, true, "voting");
           const { rowCount } = await c.query(
             "SELECT FROM requests WHERE project=$1 AND id=$2 AND moderation='approved' FOR SHARE",
             [project, id],
@@ -422,18 +392,30 @@ export async function createApi(
       schema: {
         security: [{ admin: [] }],
         params: S.params,
-        querystring: S.page,
-        response: { 200: T.Array(S.record) },
+        querystring: S.searchPage,
+        response: {
+          200: T.Array(
+            T.Object({ ...S.record.properties, version: T.Integer() }),
+          ),
+        },
       },
     },
     async (r) => {
       const { project } = r.params as typeof S.params.static;
       await staff(r, project);
-      const q = r.query as typeof S.page.static;
+      const q = r.query as typeof S.searchPage.static;
       return (
         await pool.query(
-          `SELECT ${listFields} FROM requests r WHERE project=$1 ORDER BY created DESC,id LIMIT $3 OFFSET $4`,
-          [project, null, q.limit ?? 25, q.offset ?? 0],
+          `SELECT ${listFields},r.metadata_version AS version FROM requests r WHERE project=$1 AND ($5::text IS NULL OR strpos(lower(title||' '||description),lower($5))>0) AND ($6::text IS NULL OR $6=ANY(tags)) AND ($7::text IS NULL OR moderation=$7) ORDER BY ${q.sort === "votes" ? "votes DESC," : ""}created DESC,id LIMIT $3 OFFSET $4`,
+          [
+            project,
+            null,
+            q.limit ?? 25,
+            q.offset ?? 0,
+            q.q ?? null,
+            q.tag ?? null,
+            q.moderation ?? null,
+          ],
         )
       ).rows;
     },

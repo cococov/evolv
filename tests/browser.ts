@@ -1,17 +1,56 @@
-import { chromium, expect } from "@playwright/test";
+import axe from "axe-core";
+import { chromium, expect, type Page } from "@playwright/test";
 import { execFileSync, spawn } from "node:child_process";
 import { mkdtemp, readFile, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve, join } from "node:path";
 import { once } from "node:events";
+async function accessibility(page: Page, view: string) {
+  await page.addScriptTag({ content: axe.source });
+  const problems = await page.evaluate(async () => {
+    const { violations } = await (
+      window as unknown as { axe: typeof axe }
+    ).axe.run(document, {
+      runOnly: {
+        type: "tag",
+        values: [
+          "wcag2a",
+          "wcag2aa",
+          "wcag21a",
+          "wcag21aa",
+          "wcag22a",
+          "wcag22aa",
+        ],
+      },
+    });
+    return violations.map((v) => ({
+      rule: v.id,
+      targets: v.nodes.map((n) => n.target),
+    }));
+  });
+  expect(problems, view).toEqual([]);
+}
 process.env.DISCORD_OWNER_ID = "100000000000000001";
 process.env.DISCORD_CLIENT_ID = "100000000000000003";
+import { startConsumer } from "./consumer.ts";
+import { demoPorts } from "../apps/demo/ports.ts";
+const ports = demoPorts(),
+  panelUrl = "http://localhost:" + ports.panel;
 const work = await mkdtemp(join(tmpdir(), "evolv-browser-"));
+let consumer: Awaited<ReturnType<typeof startConsumer>> | undefined;
 let host: ReturnType<typeof spawn> | undefined,
   browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
 try {
   for (const entry of ["db", "apps", "dist"])
     await symlink(resolve(entry), join(work, entry));
+  execFileSync(process.execPath, [resolve("scripts/setup.ts")], {
+    cwd: work,
+    stdio: "ignore",
+    env: {
+      ...process.env,
+      EVOLV_DEMO_PORT: String(ports.api === 4099 ? 14209 : 4099),
+    },
+  });
   execFileSync(process.execPath, [resolve("scripts/setup.ts")], {
     cwd: work,
     stdio: "ignore",
@@ -42,34 +81,72 @@ try {
     channel: process.env.BROWSER_CHANNEL || undefined,
   });
   const panel = await browser.newPage();
-  await panel.goto("http://localhost:4100");
-  await panel.route(
-    "http://localhost:4100/v1/admin/auth/discord",
-    async (route) => {
-      // Follow the real start endpoint and emulate Discord's approval redirect.
-      const start = await route.fetch({ maxRedirects: 0 });
-      const authorize = new URL(start.headers().location);
-      expect(authorize.origin).toBe("https://discord.com");
-      const callback = new URL(authorize.searchParams.get("redirect_uri")!);
-      callback.searchParams.set("state", authorize.searchParams.get("state")!);
-      callback.searchParams.set("code", "demo-browser-code");
-      await route.fulfill({
-        response: start,
-        headers: { ...start.headers(), location: callback.href },
-      });
-    },
-  );
+  await panel.goto(panelUrl);
+  await panel.route(panelUrl + "/v1/admin/auth/discord", async (route) => {
+    // Follow the real start endpoint and emulate Discord's approval redirect.
+    const start = await route.fetch({ maxRedirects: 0 });
+    const authorize = new URL(start.headers().location);
+    expect(authorize.origin).toBe("https://discord.com");
+    const callback = new URL(authorize.searchParams.get("redirect_uri")!);
+    callback.searchParams.set("state", authorize.searchParams.get("state")!);
+    callback.searchParams.set("code", "demo-browser-code");
+    await route.fulfill({
+      response: start,
+      headers: { ...start.headers(), location: callback.href },
+    });
+  });
   await panel.getByRole("link", { name: "Continuar con Discord" }).click();
   await expect(
-    panel.getByRole("heading", { name: "Solicitudes" }),
+    panel.getByRole("heading", { name: "Tablero Kanban" }),
+  ).toBeVisible();
+  await expect(panel.locator(".task-card")).toHaveCount(7);
+  await accessibility(panel, "Tablero de escritorio");
+  const area = panel.getByRole("region", { name: "En curso", exact: true });
+  await panel
+    .getByRole("button", { name: "Nueva tarjeta", exact: true })
+    .click();
+  await panel.getByLabel("Título", { exact: true }).fill("Verificar tablero");
+  await panel
+    .getByLabel("Descripción", { exact: true })
+    .fill("Detalle interno de prueba");
+  await panel.getByRole("button", { name: "Crear tarjeta" }).click();
+  await panel
+    .getByRole("button", { name: /Verificar tablero/ })
+    .dragTo(area.getByRole("button", { name: "Añadir tarjeta" }));
+  await expect(
+    area.getByRole("button", { name: /Verificar tablero/ }),
   ).toBeVisible();
   await panel.reload();
+  await expect(
+    area.getByRole("button", { name: /Verificar tablero/ }),
+  ).toBeVisible();
+  await panel.setViewportSize({ width: 390, height: 844 });
+  await area.getByRole("button", { name: /Verificar tablero/ }).focus();
+  await panel.keyboard.press("Enter");
+  await accessibility(panel, "Detalle de tarjeta en móvil");
+  await panel
+    .getByRole("combobox", { name: "Columna", exact: true })
+    .selectOption({ label: "Hecho" });
+  await panel.getByRole("button", { name: "Guardar cambios" }).click();
+  await expect(
+    panel
+      .getByRole("region", { name: "Hecho", exact: true })
+      .getByRole("button", { name: /Verificar tablero/ }),
+  ).toBeVisible();
+  expect(
+    await panel.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+  await panel.setViewportSize({ width: 1440, height: 900 });
+  await panel.getByRole("link", { name: "Solicitudes", exact: true }).click();
+
   await expect(
     panel.getByRole("heading", { name: "Solicitudes" }),
   ).toBeVisible();
   for (const [p, proof, port] of [
-    ["alpha", cfg.alphaPassword, 4101],
-    ["beta", code, 4102],
+    ["alpha", cfg.alphaPassword, ports.alpha],
+    ["beta", code, ports.beta],
   ] as const) {
     const view = await browser.newPage();
     let leaked = false;
@@ -90,8 +167,12 @@ try {
     await view.getByLabel("Título").fill("Vista " + p);
     await view.getByLabel("Descripción").fill("Guardar filtros de la vista");
     await view.getByRole("button", { name: "Enviar a revisión" }).click();
-    await expect(view.getByText("En revisión", { exact: true })).toBeVisible();
-    await panel.getByLabel("Proyecto").selectOption(p);
+    await expect(
+      view.getByRole("article").getByText("En revisión", { exact: true }),
+    ).toBeVisible();
+    await panel
+      .getByRole("combobox", { name: "Proyecto", exact: true })
+      .selectOption(p);
     await panel.getByRole("button", { name: "Actualizar" }).click();
     await panel.getByRole("button", { name: "Aprobar" }).click();
     await expect(panel.locator(".pill")).toHaveText("Aprobada");
@@ -102,6 +183,72 @@ try {
     ).toBeEnabled();
     await panel.getByRole("button", { name: "Actualizar" }).click();
     await expect(panel.getByText(/1 votos?/)).toBeVisible();
+    if (p === "alpha") {
+      await view.getByRole("button", { name: "Feedback", exact: true }).click();
+      await view
+        .getByLabel("Título del feedback")
+        .fill("Informe privado del catálogo");
+      await view
+        .getByLabel("Descripción del feedback")
+        .fill("Nota privada para el equipo");
+      await view.getByRole("button", { name: "Enviar feedback" }).click();
+      await expect(
+        view.getByText("Feedback enviado", { exact: true }),
+      ).toBeVisible();
+      await panel.getByRole("link", { name: "Feedback", exact: true }).click();
+      await panel
+        .getByRole("button", { name: "Convertir en solicitud" })
+        .click();
+      await panel.getByLabel("Título público").fill("Mejorar el catálogo");
+      await panel
+        .getByLabel("Descripción pública")
+        .fill("Ordenar las colecciones del catálogo.");
+      await panel.getByRole("button", { name: "Publicar solicitud" }).click();
+      await expect(panel.getByText("Convertido en solicitud")).toBeVisible();
+      await view
+        .getByRole("button", { name: "Solicitudes", exact: true })
+        .click();
+      const item = view
+        .getByRole("article")
+        .filter({ hasText: "Mejorar el catálogo" });
+      await item.getByRole("button", { name: "Votar · 0" }).click();
+      await expect(
+        item.getByRole("button", { name: "Retirar voto · 1" }),
+      ).toBeVisible();
+      await panel
+        .getByRole("link", { name: "Solicitudes", exact: true })
+        .click();
+      await panel
+        .getByRole("article")
+        .filter({ hasText: "Mejorar el catálogo" })
+        .getByRole("button", { name: "Llevar al tablero" })
+        .click();
+      await panel.getByRole("button", { name: "Crear tarjeta" }).click();
+      await expect(
+        panel.getByRole("button", { name: /Mejorar el catálogo/ }),
+      ).toBeVisible();
+      await panel.getByRole("link", { name: "Roadmap" }).click();
+      await panel.getByRole("button", { name: "Nueva publicación" }).click();
+      await panel.getByLabel("Título público").fill("Catálogo de colecciones");
+      await panel
+        .getByLabel("Descripción pública")
+        .fill("Ordena tus colecciones guardadas.");
+      await panel
+        .getByRole("combobox", { name: "Tarjeta vinculada" })
+        .selectOption({ label: "Mejorar el catálogo" });
+      await panel.getByRole("button", { name: "Guardar borrador" }).click();
+      await panel
+        .getByRole("button", { name: "Publicar", exact: true })
+        .click();
+      await view.getByRole("button", { name: "Roadmap" }).click();
+      await expect(view.getByText("Catálogo de colecciones")).toBeVisible();
+      await expect(view.getByText("Nota privada para el equipo")).toHaveCount(
+        0,
+      );
+      await panel
+        .getByRole("link", { name: "Solicitudes", exact: true })
+        .click();
+    }
     await view.getByRole("button", { name: "Salir" }).click();
     await expect(view.locator("evolv-requests")).toHaveCount(0);
     if (p === "beta") {
@@ -114,12 +261,57 @@ try {
     await view.close();
     console.log("Verified browser journey: " + p);
   }
+  consumer = await startConsumer(work, ports.api);
+  await panel
+    .getByRole("combobox", { name: "Proyecto", exact: true })
+    .selectOption("!new");
+  await panel
+    .getByRole("textbox", { name: "Nombre", exact: true })
+    .fill("Demo Gamma");
+  await panel.getByLabel("Identificador del proyecto").fill("gamma");
+  await panel.getByLabel("Origen del consumidor").fill(consumer.origin);
+  await panel.getByRole("button", { name: "Crear proyecto" }).click();
+  await panel.getByRole("button", { name: "Ya la guardé" }).click();
+  await panel
+    .getByRole("checkbox", { name: "Permitir lectura sin sesión" })
+    .check();
+  await panel.getByRole("button", { name: "Guardar configuración" }).click();
+  await expect(
+    panel.getByRole("checkbox", { name: "Permitir lectura sin sesión" }),
+  ).toBeChecked();
+  await panel.getByRole("link", { name: "Roadmap" }).click();
+  await panel.getByRole("button", { name: "Nueva publicación" }).click();
+  await panel.getByLabel("Título público").fill("Colecciones de Gamma");
+  await panel
+    .getByLabel("Descripción pública")
+    .fill("Catálogo abierto de Demo Gamma");
+  await panel.getByRole("button", { name: "Guardar borrador" }).click();
+  await panel.getByRole("button", { name: "Publicar", exact: true }).click();
+  await expect(panel.getByText("Publicado", { exact: true })).toBeVisible();
+  const gamma = await browser.newPage();
+  await gamma.goto(consumer.origin);
+  await expect(gamma.getByText("Colecciones de Gamma")).toBeVisible();
+  await expect(gamma.getByText("Catálogo de colecciones")).toHaveCount(0);
+  await accessibility(gamma, "Roadmap integrado");
+  await gamma.close();
+  await panel.getByLabel("Idioma / Language").selectOption("en");
+  await expect(panel.getByRole("button", { name: "New entry" })).toBeVisible();
+  await panel.emulateMedia({ colorScheme: "dark" });
+  await panel.getByRole("link", { name: "Board", exact: true }).click();
+  await expect(
+    panel.getByRole("heading", { name: "Kanban board" }),
+  ).toBeVisible();
+  await accessibility(panel, "Tablero oscuro en inglés");
+  await panel.getByLabel("Idioma / Language").selectOption("es");
+  console.log("Verified packaged consumer: gamma");
   await panel.getByRole("button", { name: "Cerrar sesión" }).click();
   await expect(
     panel.getByRole("link", { name: "Continuar con Discord" }),
   ).toBeVisible();
 } finally {
   await browser?.close();
+  if (consumer)
+    await new Promise<void>((done) => consumer!.server.close(() => done()));
   if (host && host.exitCode === null && host.signalCode === null) {
     const stopped = once(host, "exit");
     host.kill();

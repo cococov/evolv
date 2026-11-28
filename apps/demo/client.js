@@ -1,5 +1,5 @@
-import { mount } from "/widget.js";
-const project = location.port === "4101" ? "alpha" : "beta";
+import { mountPortal } from "/widget.js";
+const project = document.documentElement.dataset.project;
 const form = document.querySelector("form"),
   logout = document.querySelector("#logout"),
   status = document.querySelector("[role=status]");
@@ -30,8 +30,8 @@ function signedIn() {
   form.hidden = true;
   logout.hidden = false;
   status.textContent = "";
-  widget = mount(document.querySelector("main"), {
-    apiUrl: "http://localhost:4099",
+  widget = mountPortal(document.querySelector("main"), {
+    apiUrl: document.documentElement.dataset.api,
     projectKey: project,
     getAccessToken: async () => {
       const r = await post("/session");

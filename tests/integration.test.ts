@@ -414,3 +414,506 @@ test("Discord requires a live browser-bound attempt and a linked admin, and revo
     404,
   );
 });
+
+test("Project Kanban persists ordered cards, validates membership and rejects stale changes", async () => {
+  const path = "/v1/admin/projects/alpha/board";
+  const otherPath = "/v1/admin/projects/beta/board";
+  const read = async () =>
+    (
+      await req("GET", path, reader)
+    ).json() as import("../apps/api/board-contracts.ts").Board;
+  let board = await read();
+  const post = (command: object, access = owner) =>
+    req("POST", path + "/changes", access, {
+      version: board.version,
+      ...command,
+    });
+  const save = async (command: object) => {
+    const res = await post(command);
+    assert.equal(res.statusCode, 200, res.body);
+    board = res.json();
+  };
+  assert.deepEqual(
+    board.columns.map((c) => c.title),
+    ["Pendiente", "En curso", "En revisión", "Hecho"],
+  );
+  assert.equal((await req("GET", otherPath, reader)).statusCode, 404);
+  assert.equal((await req("GET", path, integration.alpha)).statusCode, 401);
+  assert.equal((await req("GET", "/v1/projects/alpha/board")).statusCode, 403);
+  assert.deepEqual(Object.keys(board.members[0]).sort(), ["id", "name"]);
+  const [pending, active] = board.columns;
+  const foreign = (await req("GET", otherPath, owner)).json().columns[0].id;
+  const card = {
+    type: "card.create",
+    columnId: pending.id,
+    title: "Una vista nueva",
+    description: "Reunir las colecciones.",
+    priority: "high",
+    assignee: board.members[0].id,
+  };
+  assert.equal((await post(card, reader)).statusCode, 403);
+  assert.equal((await post({ ...card, columnId: foreign })).statusCode, 404);
+  assert.equal(
+    (await post({ ...card, assignee: randomUUID() })).statusCode,
+    400,
+  );
+  assert.equal((await post({ ...card, title: "  " })).statusCode, 400);
+  assert.equal(
+    (await post({ ...card, requestId: randomUUID() })).statusCode,
+    404,
+  );
+  assert.equal((await read()).version, board.version);
+  const concurrent = await Promise.all([post(card), post(card)]);
+  assert.deepEqual(concurrent.map((r) => r.statusCode).sort(), [200, 409]);
+  board = await read();
+  const first = board.cards[0];
+  assert.equal(first.number, 1);
+  assert.equal(first.assignee, board.members[0].id);
+  const approved = (
+    await pool.query(
+      "INSERT INTO requests(project,client_id,title,description,moderation) VALUES('alpha',gen_random_uuid(),'Solicitud del tablero','Conservar su vínculo.','approved') RETURNING id",
+    )
+  ).rows[0];
+  await save({ ...card, title: "Segunda", requestId: approved.id });
+  assert.equal(
+    (await post({ ...card, requestId: approved.id })).statusCode,
+    409,
+  );
+  const second = board.cards[1];
+  await save({
+    type: "card.move",
+    id: second.id,
+    columnId: pending.id,
+    beforeId: first.id,
+  });
+  assert.deepEqual(
+    board.cards.map((c) => c.id),
+    [second.id, first.id],
+  );
+  await save({
+    ...card,
+    type: "card.update",
+    id: second.id,
+    title: "Editada",
+    columnId: active.id,
+    beforeId: null,
+  });
+  assert.equal(
+    board.cards.find((c) => c.id === second.id)?.columnId,
+    active.id,
+  );
+  assert.equal(
+    (
+      await post({
+        type: "card.move",
+        id: second.id,
+        columnId: active.id,
+        beforeId: first.id,
+      })
+    ).statusCode,
+    400,
+  );
+  assert.equal(
+    (await post({ type: "column.delete", id: pending.id })).statusCode,
+    400,
+  );
+  await save({ type: "column.create", title: "Pruebas", color: "blue" });
+  const added = board.columns.at(-1)!;
+  await save({
+    type: "column.update",
+    id: added.id,
+    title: "Validación",
+    color: "rose",
+  });
+  await save({ type: "column.move", id: added.id, direction: "left" });
+  assert.equal(board.columns.at(-2)?.title, "Validación");
+  assert.deepEqual(await read(), board);
+  assert.deepEqual((await req("GET", otherPath, owner)).json().cards, []);
+  await save({ type: "card.delete", id: second.id });
+  await save({ type: "column.delete", id: added.id });
+  assert.equal((await read()).cards.length, 1);
+  assert.equal(
+    (await req("GET", "/v1/admin/projects/alpha/requests", reader))
+      .json()
+      .find((r: { id: string }) => r.id === approved.id).moderation,
+    "approved",
+  );
+});
+
+test("Private feedback becomes selected public copy, votes, a private task and an explicitly published milestone", async () => {
+  const project = "delta",
+    staff = "/v1/admin/projects/" + project,
+    publicPath = "/v1/projects/" + project;
+  const created = await req("POST", "/v1/admin/projects", owner, {
+    key: project,
+    name: "Demo Delta",
+    origin: "https://delta.example.org",
+  });
+  assert.equal(created.statusCode, 201);
+  const credential = created.json().credential;
+  const access = (
+    await req("POST", publicPath + "/session", credential, {
+      subject: "account-one",
+    })
+  ).json().accessToken;
+  const second = (
+    await req("POST", publicPath + "/session", credential, {
+      subject: "account-two",
+    })
+  ).json().accessToken;
+  const checked = async (
+    method: HTTPMethods,
+    path: string,
+    session?: string,
+    body?: object,
+    status = 200,
+  ) => {
+    const r = await req(method, path, session, body);
+    assert.equal(
+      r.statusCode,
+      status,
+      method + " " + path + " " + r.statusCode,
+    );
+    return r.statusCode === 204 ? undefined : r.json();
+  };
+  const feedback = {
+    category: "problem",
+    title: "Diagnóstico privado",
+    description: "Contexto del informe reservado.",
+    clientId: randomUUID(),
+  };
+  await checked("POST", publicPath + "/feedback", undefined, feedback, 401);
+  const f = await checked(
+    "POST",
+    publicPath + "/feedback",
+    access,
+    feedback,
+    201,
+  );
+  assert.equal(
+    (await checked("POST", publicPath + "/feedback", access, feedback, 201)).id,
+    f.id,
+  );
+  await checked("GET", staff + "/feedback", reader, undefined, 404);
+  const source = {
+    title: "Guardar una vista",
+    description: "Conservar la selección de columnas.",
+  };
+  const converted = await checked(
+    "POST",
+    staff + "/feedback/" + f.id + "/convert",
+    owner,
+    source,
+  );
+  assert.equal(
+    (
+      await checked(
+        "POST",
+        staff + "/feedback/" + f.id + "/convert",
+        owner,
+        source,
+      )
+    ).id,
+    converted.id,
+  );
+  const request = publicPath + "/requests/" + converted.id;
+  await checked("PUT", request + "/vote", access, undefined, 204);
+  assert.equal((await checked("GET", request, second)).votes, 1);
+  const comment = await checked("POST", request + "/comments", access, {
+    body: "También para vistas compartidas.",
+    clientId: randomUUID(),
+  });
+  assert.deepEqual(await checked("GET", request + "/comments", second), []);
+  await checked(
+    "PUT",
+    staff + "/comments/" + comment.id + "/moderation",
+    owner,
+    { moderation: "approved" },
+  );
+  assert.equal(
+    (await checked("GET", request + "/comments", second))[0].body,
+    "También para vistas compartidas.",
+  );
+  await checked(
+    "PUT",
+    staff + "/requests/" + converted.id + "/details",
+    owner,
+    { tags: ["vistas"], duplicateOf: null, development: "planned", version: 0 },
+  );
+  assert.equal(
+    (
+      await checked(
+        "GET",
+        publicPath + "/requests?q=Guardar&tag=vistas&sort=votes",
+        second,
+      )
+    ).length,
+    1,
+  );
+  const initial = await checked("GET", staff + "/board", owner);
+  const b = await checked("POST", staff + "/board/changes", owner, {
+    version: initial.version,
+    type: "card.create",
+    title: "Tarea confidencial",
+    description: "Notas privadas de implementación.",
+    priority: "high",
+    assignee: null,
+    columnId: initial.columns[0].id,
+    requestId: converted.id,
+    tags: ["interna"],
+    publicTitle: "Vistas guardadas",
+  });
+  const card = b.cards[0];
+  const road = await checked("POST", staff + "/roadmap", owner, {
+    title: "Vistas de equipo",
+    description: "Guarda y comparte la selección.",
+    horizon: "next",
+    requestId: converted.id,
+    cardId: card.id,
+  });
+  assert.deepEqual(await checked("GET", publicPath + "/roadmap", second), []);
+  await checked("PUT", staff + "/roadmap/" + road.id + "/publication", owner, {
+    version: road.version,
+    published: true,
+  });
+  const published = await checked("GET", publicPath + "/roadmap", second);
+  assert.deepEqual(Object.keys(published[0]).sort(), [
+    "description",
+    "horizon",
+    "id",
+    "title",
+  ]);
+  await checked("GET", publicPath + "/board", second, undefined, 403);
+  const config = (await checked("GET", staff + "/settings", owner)).settings;
+  let updated = await checked("PUT", staff + "/settings", owner, {
+    ...config,
+    board_shared: true,
+    public_read: true,
+    origins: ["https://delta.example.org", "https://portal.example.org"],
+  });
+  const shared = await checked("GET", publicPath + "/board");
+  assert.deepEqual(shared[0].cards, [{ title: "Vistas guardadas" }]);
+  assert.doesNotMatch(
+    JSON.stringify([...published, ...shared]),
+    /confidencial|privad|interna|priorit|assignee|requestId/,
+  );
+  const cross = await session("beta", "visitor-delta");
+  await checked("GET", publicPath + "/roadmap", cross, undefined, 401);
+  await checked("GET", publicPath + "/board", cross, undefined, 401);
+  await checked("GET", "/v1/admin/overview?project=delta", reader).then((v) =>
+    assert.deepEqual(v, []),
+  );
+  assert.equal(
+    (
+      await checked(
+        "GET",
+        "/v1/admin/overview?module=roadmap&project=delta&state=published",
+        owner,
+      )
+    ).length,
+    1,
+  );
+  const cors = await app.inject({
+    url: publicPath + "/config",
+    headers: { origin: "https://portal.example.org" },
+  });
+  assert.equal(cors.statusCode, 200);
+  updated = await checked("PUT", staff + "/settings", owner, {
+    ...updated.settings,
+    feedback: false,
+    kanban: false,
+    roadmap: false,
+    comments: false,
+  });
+  for (const path of [
+    publicPath + "/board",
+    publicPath + "/roadmap",
+    request + "/comments",
+    staff + "/feedback",
+  ])
+    await checked(
+      "GET",
+      path,
+      path === staff + "/feedback" ? owner : second,
+      undefined,
+      403,
+    );
+  await checked(
+    "POST",
+    publicPath + "/feedback",
+    access,
+    { ...feedback, clientId: randomUUID() },
+    403,
+  );
+  await checked("GET", staff + "/board", owner, undefined, 403);
+  const cred = updated.credentials.find(
+    (c: { revoked: boolean }) => !c.revoked,
+  );
+  const rotated = await checked("POST", staff + "/credentials", owner, {
+    version: updated.settings.version,
+    replace: cred.id,
+  });
+  await checked("GET", request, access, undefined, 401);
+  await checked(
+    "POST",
+    publicPath + "/session",
+    credential,
+    { subject: "account-one" },
+    401,
+  );
+  const renewed = await checked(
+    "POST",
+    publicPath + "/session",
+    rotated.credential,
+    { subject: "account-one" },
+  );
+  assert.equal(
+    (await checked("GET", request, renewed.accessToken)).voted,
+    true,
+  );
+  const current = await checked("GET", staff + "/settings", owner);
+  const member = await checked("POST", staff + "/members", owner, {
+    discordId: readerId,
+    name: "Lector demo",
+    role: "collaborator",
+    version: current.settings.version,
+  });
+  await checked("GET", staff + "/requests", reader);
+  await checked("GET", staff + "/settings", reader, undefined, 403);
+  const m = member.members.find(
+    (m: { role: string }) => m.role === "collaborator",
+  );
+  await checked("DELETE", staff + "/members/" + m.id, owner, {
+    version: member.settings.version,
+  });
+  await checked("GET", staff + "/requests", reader, undefined, 404);
+});
+
+test("Participation policies, duplicate links and retry keys stay scoped to the project", async () => {
+  const p = "epsilon",
+    a = "/v1/admin/projects/" + p,
+    b = "/v1/projects/" + p;
+  const added = await req("POST", "/v1/admin/projects", owner, {
+    key: p,
+    name: "Demo Epsilon",
+    origin: "https://epsilon.example.org",
+  });
+  assert.equal(added.statusCode, 201);
+  const who = (
+    await req("POST", b + "/session", added.json().credential, {
+      subject: "account",
+    })
+  ).json().accessToken;
+  const settings = (await req("GET", a + "/settings", owner)).json().settings;
+  const update = await req("PUT", a + "/settings", owner, {
+    ...settings,
+    anonymous_feedback: true,
+    review_requests: false,
+    public_read: true,
+    participation_limit: 2,
+  });
+  assert.equal(update.statusCode, 200);
+  const feedback = {
+    title: "Orden de capítulos",
+    description: "Recordar la selección.",
+    category: "idea",
+    clientId: randomUUID(),
+  };
+  assert.equal(
+    (await req("POST", b + "/feedback", undefined, feedback)).statusCode,
+    201,
+  );
+  const f = (await req("GET", a + "/feedback", owner)).json()[0];
+  assert.equal(
+    (
+      await req("PUT", a + "/feedback/" + f.id + "/state", owner, {
+        version: f.version,
+        state: "reviewed",
+      })
+    ).statusCode,
+    200,
+  );
+  assert.equal(
+    (
+      await req("PUT", a + "/feedback/" + f.id + "/state", owner, {
+        version: f.version,
+        state: "archived",
+      })
+    ).statusCode,
+    409,
+  );
+  const request = {
+    title: "Orden de lectura",
+    description: "Guardar capítulos favoritos.",
+    clientId: randomUUID(),
+  };
+  const primary = (await req("POST", b + "/requests", who, request)).json().id;
+  const dupe = (
+    await req("POST", b + "/requests", who, {
+      ...request,
+      clientId: randomUUID(),
+    })
+  ).json().id;
+  assert.equal(
+    (await req("PUT", b + "/requests/" + primary + "/vote", who)).statusCode,
+    429,
+  );
+  const details = {
+    tags: ["capítulos"],
+    development: "planned",
+    duplicateOf: primary,
+    version: 0,
+  };
+  assert.equal(
+    (await req("PUT", a + "/requests/" + dupe + "/details", owner, details))
+      .statusCode,
+    200,
+  );
+  assert.equal(
+    (
+      await req("PUT", a + "/requests/" + dupe + "/details", owner, {
+        ...details,
+        duplicateOf: null,
+      })
+    ).statusCode,
+    409,
+  );
+  assert.equal(
+    (
+      await req("PUT", a + "/requests/" + primary + "/details", owner, {
+        ...details,
+        duplicateOf: dupe,
+      })
+    ).statusCode,
+    400,
+  );
+  assert.equal(
+    (await req("GET", b + "/requests/" + dupe)).json().duplicateOf,
+    primary,
+  );
+  const road = {
+    title: "Capítulos",
+    description: "Organiza tus lecturas.",
+    horizon: "later",
+    cardId: null,
+    requestId: primary,
+    clientId: randomUUID(),
+  };
+  const one = await req("POST", a + "/roadmap", owner, road);
+  assert.equal(one.statusCode, 200);
+  assert.equal(
+    (await req("POST", a + "/roadmap", owner, road)).json().id,
+    one.json().id,
+  );
+  assert.equal(
+    (await req("POST", a + "/roadmap", owner, { ...road, title: "Otro" }))
+      .statusCode,
+    409,
+  );
+  const schema = (await app.inject({ url: "/openapi.json" })).json();
+  assert.ok(
+    schema.paths["/v1/admin/projects/{project}/board/changes"].post.responses[
+      "409"
+    ],
+  );
+});
