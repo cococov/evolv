@@ -1,20 +1,31 @@
 import { migrate } from "../apps/api/migrations.ts";
-import { pool, transaction, password } from "../apps/api/db.ts";
+import { pool, transaction } from "../apps/api/db.ts";
+
+import { discordId } from "../apps/api/discord.ts";
 
 try {
   await transaction(async (c) => {
     await migrate(c);
-    const { rows } = await c.query("SELECT id FROM admins WHERE owner LIMIT 1");
-    if (!rows.length) {
-      const secret = process.env.BOOTSTRAP_OWNER_PASSWORD;
-      if (!secret || secret.length < 24 || secret.length > 256)
-        throw Error(
-          "A fresh database requires BOOTSTRAP_OWNER_PASSWORD (24–256 characters).",
-        );
-      await c.query(
-        "INSERT INTO admins(login,digest,owner) VALUES('owner',$1,true)",
-        [password(secret)],
+    const ownerId = process.env.DISCORD_OWNER_ID;
+    if (ownerId) {
+      if (!discordId.test(ownerId)) throw Error("Invalid DISCORD_OWNER_ID.");
+      const bound = await c.query(
+        `INSERT INTO admins(login,discord_id,owner) VALUES('owner',$1,true)
+         ON CONFLICT(login) DO UPDATE SET discord_id=EXCLUDED.discord_id
+         WHERE admins.owner AND (admins.discord_id IS NULL OR admins.discord_id=EXCLUDED.discord_id)
+         RETURNING id`,
+        [ownerId],
       );
+      if (!bound.rowCount)
+        throw Error(
+          "Existing owner has a different identity. Check DISCORD_OWNER_ID.",
+        );
+    } else {
+      const bound = await c.query(
+        "SELECT id FROM admins WHERE owner AND discord_id IS NOT NULL LIMIT 1",
+      );
+      if (!bound.rowCount)
+        throw Error("Set DISCORD_OWNER_ID to bind the initial owner.");
     }
     const appPassword = process.env.APP_DB_PASSWORD;
     if (!appPassword || appPassword.length < 24)
@@ -31,7 +42,7 @@ try {
     END $$`);
     await c.query(`REVOKE CREATE ON SCHEMA public FROM PUBLIC;
       GRANT USAGE ON SCHEMA public TO evolv_app;
-      GRANT SELECT, INSERT, UPDATE, DELETE ON projects, members, integrations, identities, participant_sessions, admin_sessions, requests, votes, participation_limits TO evolv_app;
+      GRANT SELECT, INSERT, UPDATE, DELETE ON projects, members, integrations, identities, participant_sessions, admin_sessions, admin_oauth_states, requests, votes, participation_limits TO evolv_app;
       GRANT SELECT ON admins TO evolv_app;
       GRANT INSERT ON audit TO evolv_app;
       GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO evolv_app`);

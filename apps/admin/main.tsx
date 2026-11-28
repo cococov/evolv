@@ -7,26 +7,31 @@ type Project = {
   requests: boolean;
   canModerate: boolean;
 };
-const api =
-  (document.querySelector<HTMLMetaElement>('meta[name="evolv-api"]')?.content ??
-    "") + "/v1/admin";
+const api = "/v1/admin";
 const states = {
   pending: "En revisión",
   approved: "Aprobada",
   rejected: "Rechazada",
 };
 function Panel() {
-  const [token, setToken] = useState(""),
+  const [signedIn, setSignedIn] = useState<boolean | null>(null),
     [projects, setProjects] = useState<Project[]>([]),
     [key, setKey] = useState(""),
     [rows, setRows] = useState<Suggestion[]>([]),
-    [error, setError] = useState(""),
+    [error, setError] = useState(() => {
+      const reason = new URLSearchParams(location.search).get("login");
+      if (reason === "denied")
+        return "No se pudo autorizar el acceso. Comprueba que tu cuenta de Discord esté habilitada en Evolv.";
+      if (reason === "unavailable")
+        return "El acceso con Discord no está disponible. Vuelve a intentarlo más tarde.";
+      return "";
+    }),
     [busy, setBusy] = useState(false),
     [offset, page] = useState(0),
     [tick, reload] = useState(0),
     [loaded, setLoaded] = useState(false);
   function clear() {
-    setToken("");
+    setSignedIn(false);
     setKey("");
     setRows([]);
     setProjects([]);
@@ -37,7 +42,6 @@ function Panel() {
     const r = await fetch(api + path, {
       method,
       headers: {
-        ...(token ? { Authorization: "Bearer " + token } : {}),
         ...(body ? { "Content-Type": "application/json" } : {}),
       },
       body: body ? JSON.stringify(body) : undefined,
@@ -49,7 +53,24 @@ function Panel() {
     return r.status === 204 ? null : r.json();
   }
   useEffect(() => {
-    if (!token) return;
+    let active = true;
+    fetch(api + "/session")
+      .then((r) => {
+        if (r.status !== 204 && r.status !== 401) throw Error();
+        if (active) setSignedIn(r.status === 204);
+      })
+      .catch(() => {
+        if (active) {
+          setSignedIn(false);
+          setError("No se pudo comprobar la sesión.");
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+  useEffect(() => {
+    if (!signedIn) return;
     let active = true;
     (async () => {
       const all: Project[] = [];
@@ -72,9 +93,9 @@ function Panel() {
     return () => {
       active = false;
     };
-  }, [token]);
+  }, [signedIn]);
   useEffect(() => {
-    if (!key || !token) return;
+    if (!key || !signedIn) return;
     let active = true;
     setLoaded(false);
     setRows([]);
@@ -90,7 +111,7 @@ function Panel() {
     return () => {
       active = false;
     };
-  }, [key, offset, tick, token]);
+  }, [key, offset, tick, signedIn]);
   async function act(fn: () => Promise<void>) {
     setBusy(true);
     setError("");
@@ -106,7 +127,7 @@ function Panel() {
     <>
       <header>
         <strong>Evolv</strong>
-        {token ? (
+        {signedIn ? (
           <button
             onClick={() =>
               act(async () => {
@@ -121,36 +142,15 @@ function Panel() {
           <small>Administración</small>
         )}
       </header>
-      <main className={token ? "" : "login"}>
-        {!token ? (
+      <main className={signedIn ? "" : "login"}>
+        {signedIn === null ? (
+          <p>Comprobando sesión…</p>
+        ) : !signedIn ? (
           <>
             <h1>Acceso al panel</h1>
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                const b = Object.fromEntries(new FormData(e.currentTarget));
-                void act(async () =>
-                  setToken((await call("/session", "POST", b)).accessToken),
-                );
-              }}
-            >
-              <label>
-                Usuario
-                <input name="login" autoComplete="username" required />
-              </label>
-              <label>
-                Contraseña
-                <input
-                  name="password"
-                  type="password"
-                  autoComplete="current-password"
-                  required
-                />
-              </label>
-              <button className="primary" disabled={busy}>
-                Entrar
-              </button>
-            </form>
+            <a className="primary" href={api + "/auth/discord"}>
+              Continuar con Discord
+            </a>
           </>
         ) : (
           <>

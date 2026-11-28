@@ -8,7 +8,9 @@ Para desplegar el panel y la API con PostgreSQL persistente, usa el [procedimien
 
 ## Desarrollo local con demos
 
-Requisitos: Node.js 24 (probado con 24.22.1), pnpm 10.34.9 y PostgreSQL con initdb, pg_ctl y postgres en PATH. Ejecuta como usuario normal en macOS o Linux, desde la raíz del repositorio. El directorio debe permitir sockets Unix de PostgreSQL. Reserva los puertos 4099–4102.
+Requisitos: Node.js 24 (probado con 24.22.1), pnpm 10.34.9 y PostgreSQL con initdb, pg_ctl y postgres en PATH. Para entrar al panel local, registra en Discord el redirect `http://localhost:4100/v1/admin/auth/discord/callback`. Exporta `DISCORD_CLIENT_ID` y `DISCORD_OWNER_ID` antes de ejecutar setup y dev. Para probar el rol lector con otra cuenta, exporta también `DISCORD_READER_ID`.
+
+Ejecuta como usuario normal en macOS o Linux, desde la raíz del repositorio. El directorio debe permitir sockets Unix de PostgreSQL. Reserva los puertos 4099–4102.
 
 ```sh
 corepack enable
@@ -23,12 +25,12 @@ Setup crea un clúster PostgreSQL privado en .local, accesible solo por socket l
 ## Recorrido de demostración
 
 1. Abre .local/demo.json con tu editor. En Demo Alpha, usa el valor de alphaPassword para entrar. Envía una solicitud con título y descripción. Aparecerá «En revisión».
-2. En el panel, entra como owner con la contraseña del campo owner del mismo archivo. Selecciona Demo Alpha y aprueba la solicitud.
+2. En el panel, pulsa **Continuar con Discord** e identifica la cuenta de propietario. Selecciona Demo Alpha y aprueba la solicitud.
 3. En Alpha, pulsa Actualizar y Votar. Actualiza el panel para ver el total persistido. Retirar el voto vuelve a dejar el total en cero.
 4. En Demo Beta, entra con el código del archivo .local/beta-code. Envía y aprueba otra solicitud en el proyecto Beta. El código se consume al entrar. Para generar otro, repite pnpm run setup.
-5. Entra en el panel como reader con la contraseña del campo reader. El selector solo ofrece Demo Alpha y la cola se muestra en modo lectura.
+5. Cierra la sesión y entra con la cuenta de Discord vinculada al lector. El selector solo ofrece Demo Alpha y la cola se muestra en modo lectura.
 
-Las claves de integración del archivo privado son para los servidores demo. Los campos owner, reader, alphaPassword y el código Beta son credenciales de acceso ficticias generadas en tu máquina. El widget conserva el token limitado en el flujo de la página. Ctrl+C detiene los servidores HTTP. El procedimiento para detener PostgreSQL está en la guía.
+Las claves de integración del archivo privado son para los servidores demo. El campo alphaPassword y el código Beta son credenciales de acceso ficticias generadas en tu máquina. El widget conserva el token limitado en el flujo de la página. Ctrl+C detiene los servidores HTTP. El procedimiento para detener PostgreSQL está en la guía.
 
 ## Verificación
 

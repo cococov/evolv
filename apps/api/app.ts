@@ -4,7 +4,8 @@ import rateLimit from "@fastify/rate-limit";
 import { Type as T } from "@sinclair/typebox";
 import type { PoolClient } from "pg";
 import * as S from "../../packages/sdk/src/contracts.ts";
-import { pool, transaction, hash, token, matches, password } from "./db.ts";
+import { pool, transaction, hash, token } from "./db.ts";
+import { adminSessionDigest, registerDiscord } from "./discord.ts";
 const failure = (statusCode: number, message: string) =>
   Object.assign(new Error(message), { statusCode });
 const bearer = (r: FastifyRequest) =>
@@ -20,8 +21,8 @@ const listFields = `r.id,r.project,r.title,r.description,r.moderation,r.developm
  EXISTS(SELECT FROM votes v WHERE (v.project,v.request)=(r.project,r.id) AND v.identity=$2) AS voted`;
 async function admin(r: FastifyRequest) {
   const { rows } = await pool.query(
-    "SELECT a.id,a.owner FROM admin_sessions s JOIN admins a ON a.id=s.admin WHERE s.digest=$1 AND expires>now()",
-    [bearer(r)],
+    "SELECT a.id,a.owner FROM admin_sessions s JOIN admins a ON a.id=s.admin AND a.discord_id=s.discord_id WHERE s.digest=$1 AND expires>now()",
+    [adminSessionDigest(r)],
   );
   if (!rows.length) throw failure(401, "Admin session required");
   return rows[0];
@@ -70,7 +71,10 @@ async function participant(
   }
   return s.identity as string;
 }
-export async function createApi(behindProxy = false) {
+export async function createApi(
+  behindProxy = false,
+  discordFetch: typeof fetch = fetch,
+) {
   const app = Fastify({
     logger: false,
     trustProxy: behindProxy ? (_address, hop) => hop === 0 : false,
@@ -83,8 +87,11 @@ export async function createApi(behindProxy = false) {
       components: {
         securitySchemes: {
           admin: {
-            type: "http",
-            scheme: "bearer",
+            type: "apiKey",
+            in: "cookie",
+            name: process.env.ADMIN_ORIGIN?.startsWith("https://")
+              ? "__Host-evolv_admin"
+              : "evolv_admin",
             description: "Administrative session",
           },
           integration: {
@@ -109,6 +116,12 @@ export async function createApi(behindProxy = false) {
       .header("X-Request-Id", r.id)
       .header("X-Content-Type-Options", "nosniff");
     const origin = r.headers.origin;
+    if (
+      r.routeOptions.url?.startsWith("/v1/admin/") &&
+      ["POST", "PUT", "PATCH", "DELETE"].includes(r.method) &&
+      (!origin || origin !== process.env.ADMIN_ORIGIN)
+    )
+      throw failure(403, "Origin denied");
     if (!origin) return;
     const project = (r.params as { project?: string })?.project;
     if (project && r.url.startsWith("/v1/projects/")) {
@@ -151,35 +164,12 @@ export async function createApi(behindProxy = false) {
   app.get("/openapi.json", { schema: { hide: true } }, async () =>
     app.swagger(),
   );
-  const fallback = password(token());
-  app.post(
-    "/v1/admin/session",
-    {
-      config: { rateLimit: { max: 10, timeWindow: "1 minute" } },
-      schema: { security: [], body: S.login, response: { 200: S.session } },
-    },
-    async (r) => {
-      const b = r.body as typeof S.login.static;
-      const {
-        rows: [a],
-      } = await pool.query("SELECT * FROM admins WHERE login=$1", [b.login]);
-      if (!matches(b.password, a?.digest ?? fallback) || !a)
-        throw failure(401, "Invalid credentials");
-      const t = token();
-      await pool.query(
-        "INSERT INTO admin_sessions VALUES($1,$2,now()+interval '1 hour')",
-        [hash(t), a.id],
-      );
-      return { accessToken: t, expiresIn: 3600 };
-    },
-  );
-  app.delete(
+  registerDiscord(app, discordFetch);
+  app.get(
     "/v1/admin/session",
     { schema: { security: [{ admin: [] }], response: { 204: empty } } },
     async (r, reply) => {
-      await pool.query("DELETE FROM admin_sessions WHERE digest=$1", [
-        bearer(r),
-      ]);
+      await admin(r);
       return reply.code(204).send();
     },
   );

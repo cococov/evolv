@@ -1,5 +1,6 @@
 import { createApi } from "./api/app.ts";
 import { pool } from "./api/db.ts";
+import { discordId } from "./api/discord.ts";
 import { registerPanel } from "./admin/serve.ts";
 
 function validOrigin(value: string | undefined) {
@@ -21,6 +22,8 @@ if (!validOrigin(process.env.ADMIN_ORIGIN))
   throw Error(
     "Set ADMIN_ORIGIN to an exact HTTPS origin (HTTP is allowed on loopback).",
   );
+if (!discordId.test(process.env.DISCORD_CLIENT_ID ?? ""))
+  throw Error("Set DISCORD_CLIENT_ID to the Discord application ID.");
 const app = await createApi(process.env.TRUST_PROXY === "1");
 registerPanel(app);
 app.get(

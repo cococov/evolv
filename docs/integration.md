@@ -4,11 +4,13 @@
 
 Un propietario autenticado usa `POST /v1/admin/projects` con `key`, `name` y `origin` exacto. La respuesta 201 contiene el identificador y una credencial aleatoria que se entrega una vez. Guarda esa credencial directamente en el almacén privado del backend consumidor. El panel de fase 1 permite seleccionar proyectos y moderar. El alta se realiza mediante HTTP. El bootstrap ya registra las dos demos.
 
-El contrato navegable como JSON está en [OpenAPI local](http://localhost:4099/openapi.json). El prefijo de participación es `/v1/projects/{project}`. El de administración es `/v1/admin`. Los campos de autenticación se envían con `Authorization: Bearer …`. Los cuerpos de escritura con datos usan JSON.
+El contrato navegable como JSON está en [OpenAPI local](http://localhost:4099/openapi.json). El prefijo de participación es `/v1/projects/{project}`. El de administración es `/v1/admin`. El panel envía su cookie de sesión. Las escrituras administrativas requieren el encabezado `Origin` del panel. Los participantes y las integraciones envían `Authorization: Bearer …`. Los cuerpos de escritura con datos usan JSON.
 
 | Método y ruta relativa                                | Autoridad y resultado                                                     |
 | ----------------------------------------------------- | ------------------------------------------------------------------------- |
-| POST admin/session                                    | Login y contraseña administrativos → accessToken y expiresIn              |
+| GET admin/auth/discord                                | Inicia la autorización en Discord con el permiso identify |
+| GET admin/auth/discord/callback                       | Valida la cuenta vinculada, establece una cookie HttpOnly y vuelve al panel |
+| GET admin/session                                     | Comprueba la sesión administrativa (204 o 401) |
 | DELETE admin/session                                  | Finaliza la sesión administrativa                                         |
 | GET admin/projects                                    | Proyectos autorizados y capacidad de moderación                           |
 | POST admin/projects                                   | Propietario → alta con credencial privada                                 |

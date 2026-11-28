@@ -1,12 +1,11 @@
 import { registerPanel } from "./admin/serve.ts";
 import { readFile } from "node:fs/promises";
-import Fastify from "fastify";
 import { demo } from "./demo/host.ts";
 process.loadEnvFile(".local/runtime.env");
 const { createApi } = await import("./api/app.ts");
 const config = JSON.parse(await readFile(".local/demo.json", "utf8"));
-const panel = Fastify();
-registerPanel(panel, true);
+const panel = await createApi();
+registerPanel(panel);
 for (const [app, port] of [
   [await createApi(), 4099],
   [panel, 4100],
