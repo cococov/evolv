@@ -11,3 +11,11 @@ for (const [entry, out] of [
     minify: true,
     define: { "process.env.NODE_ENV": '"production"' },
   });
+
+await build({
+  entryPoints: ["apps/embed/views/*.ts"],
+  outdir: "dist/embed/v1",
+  bundle: true,
+  format: "esm",
+  minify: true,
+});

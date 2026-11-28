@@ -1,3 +1,4 @@
+import { EmbedSettings } from "./embed.tsx";
 import { tr } from "./i18n.ts";
 import React, { useState } from "react";
 import type { ProjectSettings, Settings } from "../api/settings.ts";
@@ -220,6 +221,7 @@ export function SettingsView({
             </fieldset>
           </form>
           <div>
+            <EmbedSettings settings={s} projectKey={project.key} />
             <section className="settings-form">
               <h2>{tr("Miembros")}</h2>
               {data.members.map((m) => (

@@ -3,10 +3,10 @@ import { mountFeedback } from "./feedback.js";
 import { mountKanban } from "./kanban.js";
 import { mountRoadmap } from "./roadmap.js";
 import { surface, element, action, type WidgetOptions } from "./surface.js";
-type View = "requests" | "feedback" | "kanban" | "roadmap";
+import { availableViews, type PortalView } from "./views.js";
 export function mountPortal(
   target: Element,
-  options: WidgetOptions & { views?: View[] },
+  options: WidgetOptions & { views?: PortalView[] },
 ) {
   const ui = surface(target, "evolv-portal", options);
   let child: { unmount: () => void } | undefined;
@@ -17,16 +17,14 @@ export function mountPortal(
     const { t } = ui,
       nav = element("nav"),
       pane = element("div");
-    const views = (
-      options.views ?? (["requests", "feedback", "kanban", "roadmap"] as View[])
-    ).filter((v) => cfg[v] && (v !== "kanban" || cfg.boardShared));
+    const views = availableViews(cfg, !!options.visitor, options.views);
     const names = {
       requests: t("Solicitudes"),
       feedback: "Feedback",
       kanban: t("Tablero"),
       roadmap: "Roadmap",
     };
-    const show = (v: View) => {
+    const show = (v: PortalView) => {
       child?.unmount();
       Array.from(nav.children).forEach((b) =>
         b.setAttribute(

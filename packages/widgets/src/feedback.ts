@@ -2,10 +2,14 @@ import { moduleView, element, label, type WidgetOptions } from "./surface.js";
 export function mountFeedback(target: Element, options: WidgetOptions) {
   return moduleView(target, "feedback", options, uiRender);
 }
-const uiRender: Parameters<typeof moduleView>[3] = (ui, config) => {
+const uiRender: Parameters<typeof moduleView>[3] = (ui, config, options) => {
   const { t } = ui;
   if (!config.feedback) {
     ui.status.textContent = t("Feedback deshabilitado");
+    return;
+  }
+  if (options.visitor && !config.anonymousFeedback) {
+    ui.status.textContent = t("Inicia sesión para enviar feedback.");
     return;
   }
   const form = element("form"),

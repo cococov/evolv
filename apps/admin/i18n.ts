@@ -49,6 +49,29 @@ const english: Record<string, string> = {
     "The roadmap changed. Refresh this view.",
   "El borrador ya existe.": "This draft already exists.",
 
+  "Para admitir visitantes, permite la lectura sin sesión o el feedback anónimo en la configuración del proyecto.":
+    "To allow visitors, enable signed-out reading or anonymous feedback in project settings.",
+  "Conectar el backend": "Connect your backend",
+  CREDENCIAL_DEL_PROYECTO: "PROJECT_CREDENTIAL",
+  "En POST /session, verifica el origen y la sesión de tu aplicación. Usa el ID estable de esa cuenta como subject al llamar a Evolv desde tu servidor.":
+    "In POST /session, verify the origin and your application's session. Use that account's stable ID as subject when calling Evolv from your server.",
+  "Devuelve el JSON del intercambio con Cache-Control: no-store. Si la sesión de tu aplicación venció, responde 401.":
+    "Return the exchange JSON with Cache-Control: no-store. If your application session has expired, respond with 401.",
+  "Integrar en mi sitio": "Embed on my site",
+  "Acceso del visitante": "Visitor access",
+  "Con sesión": "Signed in",
+  "Sin sesión": "Signed out",
+  Componente: "Component",
+  "Pega este HTML en una página de un origen permitido.":
+    "Paste this HTML on a page at an allowed origin.",
+  "Pega este HTML en tu sitio. Su backend debe exponer POST /session y devolver la sesión de participante.":
+    "Paste this HTML on your site. Its backend must serve POST /session and return the participant session.",
+  "Código HTML": "HTML code",
+  "Copiar código": "Copy code",
+  Copiado: "Copied",
+  "Código seleccionado para copiar.": "Code selected for copying.",
+  "Activa un módulo para obtener el código de integración.":
+    "Enable a module to get its embed code.",
   Abrir: "Open",
   "Acceso al panel": "Sign in to the workspace",
   "Acciones por participante y minuto": "Actions per participant per minute",

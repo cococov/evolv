@@ -12,6 +12,10 @@
 !apps/admin/*.tsx
 !apps/admin/*.css
 !apps/admin/*.html
+!apps/embed/
+!apps/embed/*.ts
+!apps/embed/views/
+!apps/embed/views/*.ts
 !apps/production.ts
 !db/
 !db/*.sql

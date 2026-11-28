@@ -12,6 +12,7 @@ FROM workspace AS build
 RUN pnpm install --frozen-lockfile
 COPY tsconfig.json ./
 COPY apps/admin apps/admin
+COPY apps/embed apps/embed
 COPY packages packages
 COPY scripts/build.ts scripts/build.ts
 RUN pnpm run build
@@ -27,6 +28,7 @@ COPY apps/api apps/api
 COPY apps/production.ts apps/production.ts
 COPY apps/admin/index.html apps/admin/style.css apps/admin/serve.ts apps/admin/
 COPY --from=build /srv/evolv/dist/admin.js ./dist/admin.js
+COPY --from=build /srv/evolv/dist/embed ./dist/embed
 COPY packages/sdk/src/contracts.ts packages/sdk/src/contracts.ts
 COPY packages/sdk/package.json packages/sdk/package.json
 COPY scripts/production-setup.ts scripts/participant-data.ts scripts/

@@ -1025,6 +1025,39 @@ dialog textarea {
   align-items: center;
   gap: 9px;
 }
+.embed-backend {
+  margin-top: 16px;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+  font-size: 13px;
+}
+.embed-backend summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.embed-backend pre {
+  padding: 12px;
+  background: var(--paper);
+  border-radius: 8px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.embed-settings .form-pair {
+  margin-top: 16px;
+}
+.embed-settings textarea {
+  font-family: ui-monospace, monospace;
+  font-size: 12px;
+  line-height: 1.6;
+  resize: vertical;
+}
+.embed-settings button {
+  margin: 12px 10px 0 0;
+}
+.embed-settings [role="status"] {
+  color: var(--muted);
+  font-size: 13px;
+}
 .member-row,
 .overview-row {
   display: flex;

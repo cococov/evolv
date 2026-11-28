@@ -1,4 +1,4 @@
-# Integrar solicitudes y votación
+# Integrar un proyecto con Evolv
 
 ## Registrar un proyecto
 
@@ -24,6 +24,28 @@ El contrato navegable como JSON está en [OpenAPI local](http://localhost:4099/o
 | PUT o DELETE {project}/requests/{id}/vote             | Participante → establece o retira el voto. Respuesta 204                  |
 
 En la tabla, las rutas admin parten de /v1/ y las rutas {project} de /v1/projects/. Las listas de solicitudes admiten limit (1–100, por defecto 25) y offset (0–100000). Orden descendente por creación y desempate por id. El título admite 120 caracteres y la descripción 3000. Los dos requieren contenido. Conserva clientId al reintentar el mismo envío. Reutilizarlo con texto distinto devuelve 409. El SDK no reintenta escrituras automáticamente. Los errores incluyen message y requestId, también disponible en X-Request-Id. Los estados habituales son 400 por entrada, 401 por sesión, 403 por política, 404 por recurso no visible, 409 por conflicto y 429 por frecuencia.
+
+## Insertar un componente con HTML
+
+1. En **Configuración**, guarda el origen exacto del sitio. Para un roadmap abierto, activa **Roadmap** y **Permitir lectura sin sesión** y publica una entrada desde **Roadmap**.
+2. En **Integrar en mi sitio**, elige **Sin sesión** y **Roadmap**. Copia el código a la página donde quieres mostrar las publicaciones. El proyecto y la vista quedan fijados por la URL del módulo.
+3. Abre la página desde el origen registrado. El componente usa el idioma y el acento del proyecto. Una página puede montar componentes de varios proyectos si cada proyecto permite ese origen.
+
+Ejemplo para el roadmap público de Gamma, servido desde una instalación ficticia:
+
+```html
+<div id="evolv-gamma-roadmap"></div>
+<script type="module">
+  import { mountEvolv } from "https://evolv.example.org/v1/projects/gamma/embed/v1/roadmap.js";
+  mountEvolv(document.getElementById("evolv-gamma-roadmap"), {});
+</script>
+```
+
+Para conectar cuentas del consumidor, selecciona **Con sesión** y configura el handler del apartado siguiente. El fragmento incluye `sessionEndpoint: "/session"`. Puedes cambiar la ruta por otra del mismo origen o usar tu propio `getAccessToken` si tu aplicación envía un encabezado CSRF. El componente consulta la sesión del consumidor en cada operación. Un 401 del endpoint invoca `onAuthRequired`, si se configuró. Al cerrar sesión o cambiar de cuenta, desmonta la instancia con `widget.unmount()` antes de montar la siguiente.
+
+Cada vista tiene su propio archivo en `/v1/projects/{project}/embed/v1/`: `feedback.js`, `requests.js`, `kanban.js`, `roadmap.js` y `portal.js`. Para un voto independiente, importa `vote.js` y pasa `{ sessionEndpoint: "/session", requestId }` con el UUID de una solicitud aprobada del proyecto. En el portal público solo aparecen los módulos disponibles para visitantes. La lista muestra el total de votos y los comentarios aprobados. El formulario de feedback aparece al habilitar los envíos anónimos.
+
+Si el navegador bloquea la carga del módulo, comprueba el origen completo del sitio, incluido el puerto, en **Orígenes permitidos**. Si el roadmap carga vacío, comprueba que la entrada esté publicada. Si el intercambio devuelve 401, revisa la sesión del consumidor y la vigencia de la credencial en **Configuración → Credenciales**.
 
 ## Conectar el backend
 
@@ -51,7 +73,7 @@ async function participantSession(request: Request) {
 
 Expón ese handler como POST /session. Comprueba la sesión del consumidor también en renovaciones. Para otros lenguajes, envía POST al intercambio con el bearer privado y el objeto JSON { "subject": "demo-account-1" }. El backend puede reutilizar la sesión de Evolv mientras esté vigente y su propia sesión continúe autorizada. Al salir, invalida la sesión propia y llama a DELETE del proyecto con el bearer del participante.
 
-## Montar la interfaz
+## Montar con paquetes npm
 
 ```js
 import { mount } from "@evolv/widgets";
@@ -81,7 +103,7 @@ El componente emite el evento evolv:submitted al crear una solicitud. La lista p
 
 DATABASE_URL apunta a PostgreSQL. ADMIN_ORIGIN identifica el origen exacto del panel. pnpm run setup escribe ambas variables en .local/runtime.env para el lanzador local. El proyecto empieza con todos los módulos activos, lectura privada y un origen. En Configuración se pueden registrar hasta doce orígenes exactos. La API exige requests para votar. El límite inicial es de 60 escrituras por identidad, minuto y proyecto. Hay además un límite de 300 peticiones por IP y minuto y 10 intentos administrativos por IP y minuto.
 
-Las demos usan cookies de primera parte HttpOnly y SameSite=Strict, y verifican Origin en los POST. Los componentes llaman a Evolv con bearer y credentials: omit. En producción se requieren HTTPS, cookies Secure del consumidor y orígenes exactos. En CSP del consumidor permite el origen Evolv en connect-src, el bundle servido por el consumidor en script-src y los estilos del widget según su política de style-src. El estilo inline del Shadow DOM requerirá adaptación para políticas estrictas con nonce. Los ejemplos de autenticación y el launcher están limitados a loopback.
+Las demos usan cookies de primera parte HttpOnly y SameSite=Strict, y verifican Origin en los POST. Los componentes llaman a Evolv con bearer y credentials: omit. En producción se requieren HTTPS, cookies Secure del consumidor y orígenes exactos. En la CSP del consumidor, autoriza el origen de Evolv en `connect-src` y, si importas el módulo alojado, en `script-src`. Para restringir código inline, lleva el arranque a un archivo propio permitido o añade al script el nonce generado por tu servidor para esa respuesta. Pasa ese mismo valor como `styleNonce` y autorízalo en `style-src` para aplicar los estilos del Shadow DOM. Los ejemplos de autenticación y el launcher están limitados a loopback.
 
 Para detener PostgreSQL local ejecuta `pg_ctl -D .local/postgres -m fast -w stop`. El siguiente setup lo inicia y valida los checksums de migraciones. Para ensayar copias, utiliza pg_dump con formato custom y restaura con pg_restore en una base vacía y separada. Protege los backups como la base original. Antes de un piloto se debe ensayar restauración y migración con el rol de servicio previsto. La exportación y el borrado por proyecto se describen en Datos de participantes.
 

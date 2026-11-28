@@ -24,7 +24,11 @@ export function mount(target: Element, options: WidgetOptions) {
     offset = 0,
     revision = 0,
     closed = false;
-  root.innerHTML = `<style>:host{display:block;color-scheme:light;color:light-dark(#202422,#edf2ef);--line:light-dark(#d5ddd8,#525e56);font:15px/1.5 system-ui}*{box-sizing:border-box}form,article{border:1px solid var(--line);padding:1rem;border-radius:10px;margin:1rem 0}label{display:grid;gap:.3rem;margin:.6rem 0}input,textarea,button{font:inherit;color:inherit;background:Canvas;border:1px solid var(--line);border-radius:6px;padding:.45rem .7rem}button{cursor:pointer}button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid var(--accent,#188060)}summary{cursor:pointer;font-weight:650}p{white-space:pre-wrap;overflow-wrap:anywhere}nav{display:flex;gap:8px}small{display:block;margin:.6em 0}</style><h2></h2><form><strong></strong><label><span></span><input required maxlength="120"></label><label><span></span><textarea required maxlength="3000"></textarea></label><button></button></form><p role="status"></p><button id="refresh"></button><section></section><nav><button></button><button></button></nav>`;
+  const template = document.createElement("template");
+  template.innerHTML = `<style>:host{display:block;color-scheme:light;color:light-dark(#202422,#edf2ef);--line:light-dark(#d5ddd8,#525e56);font:15px/1.5 system-ui}*{box-sizing:border-box}form,article{border:1px solid var(--line);padding:1rem;border-radius:10px;margin:1rem 0}label{display:grid;gap:.3rem;margin:.6rem 0}input,textarea,button{font:inherit;color:inherit;background:Canvas;border:1px solid var(--line);border-radius:6px;padding:.45rem .7rem}button{cursor:pointer}button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid var(--accent,#188060)}summary{cursor:pointer;font-weight:650}p{white-space:pre-wrap;overflow-wrap:anywhere}nav{display:flex;gap:8px}small{display:block;margin:.6em 0}</style><h2></h2><form><strong></strong><label><span></span><input required maxlength="120"></label><label><span></span><textarea required maxlength="3000"></textarea></label><button></button></form><p role="status"></p><button id="refresh"></button><section></section><nav><button></button><button></button></nav>`;
+  if (options.styleNonce)
+    template.content.querySelector("style")!.nonce = options.styleNonce;
+  root.append(template.content);
   host.style.colorScheme =
     options.theme?.mode === "system"
       ? "light dark"
@@ -74,6 +78,7 @@ export function mount(target: Element, options: WidgetOptions) {
     form = get<HTMLFormElement>("form"),
     prev = get<HTMLButtonElement>("nav button"),
     nextPage = get<HTMLButtonElement>("nav button:last-child");
+  form.hidden = true;
   translate(locale);
   function card(row: Suggestion) {
     const el = document.createElement("article");
@@ -102,11 +107,20 @@ export function mount(target: Element, options: WidgetOptions) {
     if (comments && row.moderation === "approved") {
       detail.ontoggle = () => {
         if (detail.open && !detail.querySelector("section"))
-          detail.append(commentThread(client, row.id, locale));
+          detail.append(
+            commentThread(client, row.id, locale, !!options.visitor),
+          );
       };
     }
     const placeholder = el.querySelector("button")!;
-    if (voting && row.moderation === "approved")
+    if (voting && options.visitor && row.moderation === "approved")
+      placeholder.replaceWith(
+        element(
+          "small",
+          row.votes + " " + t(row.votes === 1 ? "voto" : "votos"),
+        ),
+      );
+    else if (voting && row.moderation === "approved")
       placeholder.replaceWith(
         voteButton(
           client,
@@ -128,7 +142,8 @@ export function mount(target: Element, options: WidgetOptions) {
       if (closed || seq !== revision) return;
       const requestedLocale = options.locale ?? config.locale;
       if (requestedLocale !== locale) translate(requestedLocale);
-      form.hidden = !config.requests || !config.submissions;
+      form.hidden =
+        !!options.visitor || !config.requests || !config.submissions;
       filtersForm.hidden = !config.requests;
       comments = config.comments;
       host.style.setProperty(

@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { mkdir, readFile, copyFile } from "node:fs/promises";
+import { randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import { join, resolve } from "node:path";
 import { once } from "node:events";
@@ -40,12 +41,33 @@ export async function startConsumer(work: string, apiPort: number) {
     await readFile("examples/demo-gamma/index.html", "utf8")
   ).replace("http://localhost:4099", "http://localhost:" + apiPort);
   const script = await readFile(join(dir, "app.js"));
+  let snippet: string | undefined;
   const server = createServer((r, res) => {
     if (r.url === "/")
       res
         .writeHead(200, { "Content-Type": "text/html; charset=utf-8" })
         .end(html);
-    else if (r.url === "/app.js")
+    else if (r.url === "/embed" && snippet)
+      res
+        .writeHead(200, { "Content-Type": "text/html; charset=utf-8" })
+        .end(
+          '<!doctype html><html lang="es"><title>Demo Gamma</title><main><h1>Demo Gamma</h1>' +
+            snippet +
+            "</main></html>",
+        );
+    else if (r.url === "/strict") {
+      const nonce = randomBytes(18).toString("base64");
+      const api = "http://localhost:" + apiPort;
+      res.writeHead(200, {
+        "Content-Type": "text/html; charset=utf-8",
+        "Content-Security-Policy": `default-src 'none'; script-src 'nonce-${nonce}' ${api}; style-src 'nonce-${nonce}'; connect-src ${api};`,
+      })
+        .end(`<!doctype html><html lang="es"><title>Demo Gamma</title><main id="gamma"></main>
+        <script type="module" nonce="${nonce}">
+          import { mountEvolv } from "${api}/v1/projects/gamma/embed/v1/portal.js";
+          mountEvolv(document.getElementById("gamma"), { styleNonce: document.querySelector("script").nonce });
+        </script></html>`);
+    } else if (r.url === "/app.js")
       res
         .writeHead(200, { "Content-Type": "application/javascript" })
         .end(script);
@@ -55,6 +77,9 @@ export async function startConsumer(work: string, apiPort: number) {
   await once(server, "listening");
   return {
     server,
+    setSnippet(html: string) {
+      snippet = html;
+    },
     origin: "http://127.0.0.1:" + (server.address() as AddressInfo).port,
   };
 }

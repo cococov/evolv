@@ -1,6 +1,8 @@
 import { message, errorMessage } from "./messages.js";
 import { createClient, type Config, type Options } from "@evolv/sdk";
 export interface WidgetOptions extends Options {
+  visitor?: boolean;
+  styleNonce?: string;
   locale?: "es" | "en" | "pt";
   theme?: { accent?: string; mode?: "light" | "dark" | "system" };
 }
@@ -25,6 +27,7 @@ export function surface(target: Element, name: string, options: WidgetOptions) {
     "style",
     `:host{display:block;color:CanvasText;background:Canvas;font:15px/1.5 system-ui;--line:color-mix(in srgb,CanvasText 20%,Canvas);--accent:#236448}*{box-sizing:border-box}h2,h3,p{margin:0 0 .65rem;overflow-wrap:anywhere}h2{letter-spacing:-.04em}label{display:grid;gap:.3rem;margin-bottom:.7rem;font-weight:550}input,textarea,select,button{font:inherit;color:inherit;border:1px solid var(--line);border-radius:7px;background:Canvas;padding:.5rem .7rem;max-width:100%}button{cursor:pointer}button:focus-visible,:focus-visible{outline:3px solid var(--accent);outline-offset:2px}article,section>div{border:1px solid var(--line);border-radius:10px;padding:1rem;margin:.5rem 0}nav{display:flex;gap:.5rem;flex-wrap:wrap}button[aria-pressed=true]{border-color:var(--accent)}small{color:color-mix(in srgb,CanvasText 75%,Canvas)}[hidden]{display:none!important}`,
   );
+  if (options.styleNonce) style.nonce = options.styleNonce;
   const content = element("div"),
     status = element("p", t("Cargando…"));
   status.setAttribute("role", "status");
