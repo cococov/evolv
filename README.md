@@ -58,6 +58,6 @@ Feedback privado, comentarios, Kanban, roadmap y el panel agregado corresponden 
 
 ## Jenkins
 
-El `Jenkinsfile` permite validar el despliegue con un proyecto de tipo **Multibranch Pipeline**. Configura el repositorio Git como fuente y usa `Jenkinsfile` como ruta del pipeline. Asigna la etiqueta `evolv-ci` a un agente Linux con Git, Node 24, pnpm y los binarios de PostgreSQL en PATH.
+El `Jenkinsfile` permite validar el despliegue con un proyecto de tipo **Multibranch Pipeline**. Configura el repositorio Git como fuente y usa `Jenkinsfile` como ruta del pipeline. Asigna la etiqueta `evolv-ci` a un agente Linux con Git, Node 24, pnpm y npm. Si el agente carece de PostgreSQL, el pipeline descarga binarios de PostgreSQL 17 para Linux x64 y comprueba su SHA-256 antes de ejecutarlos.
 
 Cada build instala con el lockfile, aplica las migraciones a una base local, compila la aplicación y ejecuta los controles de tipos, lint, aislamiento, escaneo y empaquetado. El clúster de prueba se detiene al terminar. GitHub Actions también ejecuta los recorridos de navegador y la prueba de despliegue con Docker Compose.
