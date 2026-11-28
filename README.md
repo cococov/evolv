@@ -58,6 +58,6 @@ Feedback privado, comentarios, Kanban, roadmap y el panel agregado corresponden 
 
 ## Jenkins
 
-El `Jenkinsfile` permite validar el despliegue con un proyecto de tipo **Multibranch Pipeline**. Configura el repositorio Git como fuente y usa `Jenkinsfile` como ruta del pipeline. Asigna la etiqueta `evolv-ci` al agente. Necesita Git, Bash, OpenSSL y acceso a Docker con Compose. Ejecuta ramas de colaboradores de confianza en un agente de CI.
+El `Jenkinsfile` permite validar el despliegue con un proyecto de tipo **Multibranch Pipeline**. Configura el repositorio Git como fuente y usa `Jenkinsfile` como ruta del pipeline. Asigna la etiqueta `evolv-ci` a un agente Linux con Git, Node 24, pnpm y los binarios de PostgreSQL en PATH.
 
-Cada build ejecuta `tests/compose-smoke.sh`: inicia una instalación temporal, prueba la autenticación, comprueba la persistencia tras recrear los contenedores y verifica el intercambio desde la red compartida. El script elimina los recursos de prueba al finalizar. Las pruebas de integración y de navegador también están en el workflow de GitHub Actions.
+Cada build instala con el lockfile, aplica las migraciones a una base local, compila la aplicación y ejecuta los controles de tipos, lint, aislamiento, escaneo y empaquetado. El clúster de prueba se detiene al terminar. GitHub Actions también ejecuta los recorridos de navegador y la prueba de despliegue con Docker Compose.
