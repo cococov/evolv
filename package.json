@@ -1,0 +1,43 @@
+{
+  "name": "evolv-workspace",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24.10 <25"
+  },
+  "scripts": {
+    "setup": "node scripts/setup.ts",
+    "dev": "node apps/start.ts",
+    "build": "tsc -b packages/sdk packages/server packages/widgets && node scripts/build.ts",
+    "check": "tsc --noEmit && eslint apps packages scripts tests",
+    "test": "node --test tests/*.test.ts",
+    "verify": "pnpm run build && pnpm run check && pnpm test && pnpm run scan && node scripts/pack.ts",
+    "scan": "secretlint --maskSecrets \"**/*\"",
+    "test:browser": "node tests/browser.ts",
+    "start": "node apps/production.ts"
+  },
+  "dependencies": {
+    "@fastify/rate-limit": "11.3.0",
+    "@fastify/swagger": "9.9.5",
+    "@sinclair/typebox": "0.34.52",
+    "fastify": "5.12.8",
+    "pg": "8.23.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.1",
+    "@types/node": "26.6.11",
+    "@types/pg": "8.23.1",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "eslint": "10.16.0",
+    "prettier": "3.10.1",
+    "secretlint": "14.1.0",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.74.0",
+    "@evolv/sdk": "workspace:*",
+    "esbuild": "0.28.2",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "packageManager": "pnpm@10.34.9"
+}

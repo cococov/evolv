@@ -1,0 +1,15 @@
+# Optional second Compose file for a consumer backend on the same Docker host.
+services:
+  app:
+    # Isolated Deployments connects Traefik to the network named after Dokploy’s appName (-p).
+    labels:
+      traefik.docker.network: "${COMPOSE_PROJECT_NAME}"
+    networks:
+      default: {}
+      evolv_exchange:
+        aliases: [evolv-api]
+
+networks:
+  evolv_exchange:
+    external: true
+    name: ${EVOLV_SHARED_NETWORK:-evolv-integration}

@@ -1,0 +1,1 @@
+CREATE TABLE participation_limits (project text NOT NULL, identity uuid NOT NULL, window_start timestamptz NOT NULL, used int NOT NULL, PRIMARY KEY(project,identity), FOREIGN KEY(project,identity) REFERENCES identities);
