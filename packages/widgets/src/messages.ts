@@ -63,6 +63,13 @@ const catalog: Record<string, [string, string]> = {
   Tablero: ["Board", "Quadro"],
   "Sin tarjetas": ["No cards", "Sem cartões"],
   "Votación deshabilitada": ["Voting disabled", "Votación deshabilitada"],
+  "Inicia sesión para enviar feedback.": [
+    "Sign in to send feedback.",
+    "Entre para enviar feedback.",
+  ],
+  voto: ["vote", "voto"],
+  votos: ["votes", "votos"],
+  "Session unavailable": ["Session unavailable", "Sessão indisponível"],
   "Feedback deshabilitado": ["Feedback disabled", "Feedback deshabilitado"],
   "Enviar feedback": ["Send feedback", "Enviar feedback"],
   Problema: ["Problem", "Problema"],
@@ -91,6 +98,7 @@ export function message(locale: string, key: string) {
   return catalog[key]?.[locale === "en" ? 0 : 1] ?? key;
 }
 const errors: Record<string, string> = {
+  "Session unavailable": "No se pudo obtener la sesión.",
   "Admin session required": "Inicia sesión.",
   "Participant session required": "Inicia sesión para continuar.",
   "Participation limit reached":

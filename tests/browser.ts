@@ -272,6 +272,12 @@ try {
   await panel.getByLabel("Origen del consumidor").fill(consumer.origin);
   await panel.getByRole("button", { name: "Crear proyecto" }).click();
   await panel.getByRole("button", { name: "Ya la guardé" }).click();
+  const access = panel.getByLabel("Acceso del visitante"),
+    component = panel.getByLabel("Componente"),
+    htmlCode = panel.getByLabel("Código HTML");
+  await expect(access.locator('option[value="visitor"]')).toBeDisabled();
+  await expect(component.locator('option[value="kanban"]')).toHaveCount(0);
+  await expect(htmlCode).toHaveValue(/sessionEndpoint: "\/session"/);
   await panel
     .getByRole("checkbox", { name: "Permitir lectura sin sesión" })
     .check();
@@ -293,6 +299,49 @@ try {
   await expect(gamma.getByText("Colecciones de Gamma")).toBeVisible();
   await expect(gamma.getByText("Catálogo de colecciones")).toHaveCount(0);
   await accessibility(gamma, "Roadmap integrado");
+  await panel.getByRole("link", { name: "Configuración" }).click();
+  await access.selectOption("visitor");
+  await component.selectOption("roadmap");
+  const snippet = await htmlCode.inputValue();
+  expect(snippet).toContain("/v1/projects/gamma/embed/v1/roadmap.js");
+  expect(snippet).not.toContain("sessionEndpoint");
+  consumer.setSnippet(snippet);
+  const sessions: string[] = [];
+  gamma.on("request", (r) => {
+    if (new URL(r.url()).pathname.endsWith("/session")) sessions.push(r.url());
+  });
+  await gamma.goto(consumer.origin + "/embed");
+  await expect(gamma.getByText("Colecciones de Gamma")).toBeVisible();
+  await expect(gamma.getByText("Catálogo de colecciones")).toHaveCount(0);
+  await component.selectOption("portal");
+  consumer.setSnippet(await htmlCode.inputValue());
+  await gamma.reload();
+  await expect(gamma.getByText("Todavía no hay solicitudes.")).toBeVisible();
+  await expect(gamma.getByRole("button", { name: "Feedback" })).toHaveCount(0);
+  await expect(gamma.getByLabel("Título", { exact: true })).toBeHidden();
+  await gamma.getByRole("button", { name: "Roadmap" }).click();
+  await expect(gamma.getByText("Colecciones de Gamma")).toBeVisible();
+  await gamma.addInitScript(() => {
+    document.addEventListener("securitypolicyviolation", (event) => {
+      document.documentElement.dataset.blocked = event.violatedDirective;
+    });
+  });
+  await gamma.goto(consumer.origin + "/strict");
+  await expect(gamma.getByText("Todavía no hay solicitudes.")).toBeVisible();
+  await expect(gamma.getByRole("button", { name: "Actualizar" })).toHaveCSS(
+    "border-radius",
+    "6px",
+  );
+  await gamma.getByRole("button", { name: "Roadmap" }).click();
+  await expect(gamma.getByText("Colecciones de Gamma")).toBeVisible();
+  await expect(gamma.locator("evolv-roadmap article")).toHaveCSS(
+    "border-radius",
+    "10px",
+  );
+  expect(await gamma.locator("html").getAttribute("data-blocked")).toBeNull();
+  expect(sessions).toEqual([]);
+  await accessibility(panel, "Integración por proyecto");
+  await panel.getByRole("link", { name: "Roadmap" }).click();
   await gamma.close();
   await panel.getByLabel("Idioma / Language").selectOption("en");
   await expect(panel.getByRole("button", { name: "New entry" })).toBeVisible();

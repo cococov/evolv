@@ -1,5 +1,10 @@
-import { mountPortal } from "/widget.js";
 const project = document.documentElement.dataset.project;
+const { mountEvolv } = await import(
+  document.documentElement.dataset.api +
+    "/v1/projects/" +
+    encodeURIComponent(project) +
+    "/embed/v1/portal.js"
+);
 const form = document.querySelector("form"),
   logout = document.querySelector("#logout"),
   status = document.querySelector("[role=status]");
@@ -30,18 +35,8 @@ function signedIn() {
   form.hidden = true;
   logout.hidden = false;
   status.textContent = "";
-  widget = mountPortal(document.querySelector("main"), {
-    apiUrl: document.documentElement.dataset.api,
-    projectKey: project,
-    getAccessToken: async () => {
-      const r = await post("/session");
-      if (r.status === 401) {
-        signedOut();
-        return null;
-      }
-      if (!r.ok) throw Error("Error de sesión");
-      return (await r.json()).accessToken;
-    },
+  widget = mountEvolv(document.querySelector("main"), {
+    sessionEndpoint: "/session",
     onAuthRequired: signedOut,
     locale: "es",
   });

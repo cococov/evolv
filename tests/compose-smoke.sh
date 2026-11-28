@@ -47,6 +47,12 @@ if(process.env.MODE==='fresh') {
 } else {
   assert.deepEqual(keys,['demo']);
 }
+const asset = await fetch(base+'/v1/projects/demo/embed/v1/roadmap.js', {headers:{Origin:'https://demo.example.org'}});
+assert.equal(asset.status, 200);
+assert.match(asset.headers.get('content-type'), /application\/javascript/);
+assert.equal(asset.headers.get('access-control-allow-origin'), 'https://demo.example.org');
+assert.match(await asset.text(), /mountEvolv/);
+
 JS
 }
 EVOLV_CREDENTIAL=$(verify fresh)

@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import Fastify from "fastify";
 import swagger from "@fastify/swagger";
 import rateLimit from "@fastify/rate-limit";
@@ -135,6 +136,40 @@ export async function createApi(
   app.get("/openapi.json", { schema: { hide: true } }, async () =>
     app.swagger(),
   );
+  for (const view of [
+    "portal",
+    "requests",
+    "feedback",
+    "kanban",
+    "roadmap",
+    "vote",
+  ]) {
+    app.get(
+      projectPath + "/embed/v1/" + view + ".js",
+      {
+        schema: {
+          params: S.params,
+          security: [],
+          response: {
+            200: {
+              content: { "application/javascript": { schema: T.String() } },
+            },
+          },
+        },
+      },
+      async (r, reply) => {
+        const { project } = r.params as typeof S.params.static;
+        const { rowCount } = await pool.query(
+          "SELECT FROM projects WHERE key=$1",
+          [project],
+        );
+        if (!rowCount) throw failure(404, "Project unavailable");
+        return reply
+          .type("application/javascript")
+          .send(await readFile("dist/embed/v1/" + view + ".js"));
+      },
+    );
+  }
   registerDiscord(app, discordFetch);
   registerBoard(app);
   registerContent(app);

@@ -2,6 +2,10 @@
 
 Evolv reúne feedback privado, solicitudes, votos, Kanban y roadmap en un panel por proyecto. Los consumidores pueden usar la API HTTP, el SDK TypeScript o componentes web independientes.
 
+## Conectar un proyecto
+
+En el panel, elige **Nuevo proyecto**, registra el origen de tu aplicación y guarda la credencial en su backend. Abre **Configuración → Integrar en mi sitio**, elige el componente y copia el HTML. Evolv sirve el JavaScript desde tu instalación. Un sitio estático puede mostrar un roadmap publicado al habilitar la lectura sin sesión. Para sugerir y votar, conecta el endpoint de sesión de tu aplicación. [Guía de integración](docs/integration.md#insertar-un-componente-con-html)
+
 ## Docker y Dokploy
 
 Para desplegar el panel y la API con PostgreSQL persistente, usa el [procedimiento de Dokploy](docs/dokploy.md). El Compose de producción sirve ambos en un dominio e inicializa una base sin demos. También puedes probar la misma imagen con Docker en localhost.

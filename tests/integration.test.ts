@@ -917,3 +917,49 @@ test("Participation policies, duplicate links and retry keys stay scoped to the 
     ],
   );
 });
+
+test("Hosted modules follow the project origin policy and ship without a session", async () => {
+  const base = "/v1/projects/alpha/embed/v1/";
+  for (const view of [
+    "portal",
+    "requests",
+    "feedback",
+    "vote",
+    "kanban",
+    "roadmap",
+  ]) {
+    const response = await app.inject({
+      url: base + view + ".js",
+      headers: { origin: "http://localhost:4101" },
+    });
+    assert.equal(response.statusCode, 200);
+    assert.match(
+      String(response.headers["content-type"]),
+      /application\/javascript/,
+    );
+    assert.equal(
+      response.headers["access-control-allow-origin"],
+      "http://localhost:4101",
+    );
+    assert.match(response.body, /mountEvolv/);
+    assert.ok(!response.body.includes(integration.alpha));
+  }
+  assert.equal(
+    (
+      await app.inject({
+        url: base + "portal.js",
+        headers: { origin: "https://elsewhere.example.org" },
+      })
+    ).statusCode,
+    403,
+  );
+  assert.equal(
+    (await app.inject({ url: "/v1/projects/missing/embed/v1/roadmap.js" }))
+      .statusCode,
+    404,
+  );
+  assert.equal(
+    (await app.inject({ url: base + "settings.js" })).statusCode,
+    404,
+  );
+});

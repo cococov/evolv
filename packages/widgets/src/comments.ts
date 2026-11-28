@@ -5,6 +5,7 @@ export function commentThread(
   client: ReturnType<typeof createClient>,
   id: string,
   lang: string,
+  visitor: boolean,
 ) {
   const t = (key: string) => message(lang, key);
   const box = element("section"),
@@ -63,7 +64,9 @@ export function commentThread(
       submit.disabled = false;
     }
   };
-  box.append(element("h3", t("Comentarios")), list, more, form, status);
+  box.append(element("h3", t("Comentarios")), list, more);
+  if (!visitor) box.append(form);
+  box.append(status);
   void load();
   return box;
 }
