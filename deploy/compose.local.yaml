@@ -1,0 +1,5 @@
+services:
+  app:
+    ports: ["127.0.0.1:3000:3000"]
+    environment:
+      TRUST_PROXY: "0"

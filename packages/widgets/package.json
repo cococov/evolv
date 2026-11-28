@@ -1,0 +1,18 @@
+{
+  "name": "@evolv/widgets",
+  "version": "0.1.0",
+  "type": "module",
+  "private": true,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "dependencies": {
+    "@evolv/sdk": "workspace:*"
+  }
+}

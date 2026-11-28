@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="es">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  /><title>Evolv · Demo</title
+  ><style>
+    body {
+      color-scheme: light dark;
+      font: 16px system-ui;
+      max-width: 760px;
+      margin: 5vh auto;
+      padding: 20px;
+    }
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    input,
+    button {
+      font: inherit;
+      padding: 0.55em;
+    }
+    form {
+      display: grid;
+      gap: 12px;
+      max-width: 28em;
+    }
+    [hidden] {
+      display: none;
+    }
+  </style>
+  <header>
+    <h1></h1>
+    <button id="logout" hidden>Salir</button>
+  </header>
+  <form>
+    <label for="proof"></label
+    ><input id="proof" type="password" required /><button>Entrar</button>
+  </form>
+  <p role="status"></p>
+  <main></main>
+  <script type="module" src="/demo.js"></script>
+</html>
