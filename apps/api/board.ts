@@ -5,6 +5,7 @@ import { transaction } from "./db.ts";
 import { board, change, type Board, type Change } from "./board-contracts.ts";
 
 import { failure as fail, projectAccess } from "./access.ts";
+import { listTags, saveUsedTags } from "./tags.ts";
 async function snapshot(
   db: PoolClient,
   project: string,
@@ -28,6 +29,7 @@ async function snapshot(
     columns: columns.rows,
     cards: cards.rows,
     members: members.rows,
+    tags: await listTags(db, project),
   };
 }
 async function moveCard(
@@ -119,7 +121,7 @@ async function applyChange(
           command.priority,
           command.assignee,
           command.requestId ?? null,
-          command.tags ?? [],
+          await saveUsedTags(db, project, command.tags ?? []),
           command.publicTitle?.trim() || null,
         ],
       );
@@ -135,7 +137,7 @@ async function applyChange(
           command.description.trim(),
           command.priority,
           command.assignee,
-          command.tags ?? null,
+          command.tags ? await saveUsedTags(db, project, command.tags) : null,
           command.publicTitle ?? null,
         ],
       );

@@ -1,5 +1,6 @@
 import { Type as T, type Static } from "@sinclair/typebox";
 import { uuid, tags } from "../../packages/sdk/src/contracts.ts";
+import { tagCatalog } from "./tags.ts";
 const strict = { additionalProperties: false };
 const title = (maxLength: number) =>
   T.String({ minLength: 1, maxLength, pattern: "\\S" });
@@ -90,6 +91,7 @@ export const board = T.Object({
     }),
   ),
   members: T.Array(T.Object({ id: uuid, name: T.String() })),
+  tags: tagCatalog,
 });
 export type Board = Static<typeof board>;
 export type Change = Static<typeof change>;

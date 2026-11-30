@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import type { ProjectSettings, Settings } from "../api/settings.ts";
 import { Notice, formData, useResource, type Context } from "./resources.tsx";
 import type { Call } from "./board.tsx";
+import { TagBadge, tagColors } from "./tags.tsx";
 const flags = {
   requests: tr("Solicitudes"),
   voting: tr("Votos"),
@@ -23,6 +24,11 @@ const roles = {
   collaborator: tr("Colaborador"),
   admin: tr("Administrador"),
 };
+const tagColorOptions = Object.entries(tagColors).map(([value, name]) => (
+  <option key={value} value={value}>
+    {name}
+  </option>
+));
 function Credential({ secret, done }: { secret: string; done: () => void }) {
   return (
     <div className="secret-box">
@@ -241,6 +247,69 @@ export function SettingsView({
           </form>
           <div>
             <EmbedSettings settings={s} projectKey={project.key} />
+            <section className="settings-form">
+              <h2>{tr("Etiquetas")}</h2>
+              {data.tags.map((tag) => (
+                <div className="member-row tag-settings-row" key={tag.id}>
+                  <TagBadge name={tag.name} color={tag.color} />
+                  <select
+                    aria-label={tr("Color de {name}").replace(
+                      "{name}",
+                      () => tag.name,
+                    )}
+                    value={tag.color}
+                    disabled={resource.busy}
+                    onChange={(e) =>
+                      void change("/tags/" + tag.id, "PUT", {
+                        color: e.target.value,
+                      })
+                    }
+                  >
+                    {tagColorOptions}
+                  </select>
+                  <button
+                    type="button"
+                    aria-label={tr("Eliminar etiqueta {name}").replace(
+                      "{name}",
+                      () => tag.name,
+                    )}
+                    disabled={resource.busy}
+                    onClick={() => {
+                      const message = tr(
+                        "¿Eliminar «{name}» del proyecto? Se quitará de las tarjetas y solicitudes que la usan.",
+                      ).replace("{name}", () => tag.name);
+                      if (confirm(message))
+                        void change("/tags/" + tag.id, "DELETE");
+                    }}
+                  >
+                    {tr("Eliminar")}
+                  </button>
+                </div>
+              ))}
+              <form
+                onSubmit={(e) => {
+                  const { name, color } = formData(e);
+                  if (name.trim())
+                    void change("/tags", "POST", { name, color });
+                }}
+              >
+                <fieldset disabled={resource.busy}>
+                  <div className="form-pair">
+                    <label>
+                      {tr("Nombre de la etiqueta")}
+                      <input name="name" required maxLength={32} />
+                    </label>
+                    <label>
+                      {tr("Color")}
+                      <select name="color" aria-label={tr("Color")}>
+                        {tagColorOptions}
+                      </select>
+                    </label>
+                  </div>
+                  <button>{tr("Crear etiqueta")}</button>
+                </fieldset>
+              </form>
+            </section>
             <section className="settings-form">
               <h2>{tr("Miembros")}</h2>
               {data.members.map((m) => (

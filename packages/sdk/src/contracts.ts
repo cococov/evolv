@@ -47,7 +47,8 @@ export const session = T.Object({
 export type Suggestion = Static<typeof record>;
 export type Submission = Static<typeof submission>;
 export type Session = Static<typeof session>;
-export const tags = T.Array(nonblank(32), { maxItems: 12, uniqueItems: true });
+export const tagName = nonblank(32);
+export const tags = T.Array(tagName, { maxItems: 12, uniqueItems: true });
 export const category = T.Union([
   T.Literal("problem"),
   T.Literal("idea"),

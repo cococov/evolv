@@ -11,6 +11,7 @@ import { registerBoard } from "./board.ts";
 import { staff, admin, participant, bearer, failure } from "./access.ts";
 import { registerContent } from "./content.ts";
 import { registerSettings, validOrigin } from "./settings.ts";
+import { registerTags } from "./tags.ts";
 const projectPath = "/v1/projects/:project";
 const adminPath = "/v1/admin/projects/:project";
 const empty = T.Null();
@@ -174,6 +175,7 @@ export async function createApi(
   registerBoard(app);
   registerContent(app);
   registerSettings(app);
+  registerTags(app);
   app.get(
     "/v1/admin/session",
     { schema: { security: [{ admin: [] }], response: { 204: empty } } },
@@ -384,7 +386,7 @@ export async function createApi(
           const q = r.query as typeof S.searchPage.static;
           const identity = await participant(c, r, project, false);
           const { rows } = await c.query(
-            `SELECT ${listFields} FROM requests r WHERE r.project=$1 AND (moderation='approved' OR author=$2) AND ($3::uuid IS NULL OR id=$3) AND ($6::text IS NULL OR strpos(lower(title || ' ' || description),lower($6))>0) AND ($7::text IS NULL OR $7=ANY(tags)) AND ($8::text IS NULL OR moderation=$8) ORDER BY ${q.sort === "votes" ? "votes DESC," : ""}created DESC,id LIMIT $4 OFFSET $5`,
+            `SELECT ${listFields} FROM requests r WHERE r.project=$1 AND (moderation='approved' OR author=$2) AND ($3::uuid IS NULL OR id=$3) AND ($6::text IS NULL OR strpos(lower(title || ' ' || description),lower($6))>0) AND ($7::text IS NULL OR EXISTS(SELECT FROM unnest(r.tags) AS tag WHERE lower(btrim(tag))=lower(btrim($7)))) AND ($8::text IS NULL OR moderation=$8) ORDER BY ${q.sort === "votes" ? "votes DESC," : ""}created DESC,id LIMIT $4 OFFSET $5`,
             [
               project,
               identity,
@@ -446,7 +448,7 @@ export async function createApi(
       const q = r.query as typeof S.searchPage.static;
       return (
         await pool.query(
-          `SELECT ${listFields},r.metadata_version AS version FROM requests r WHERE project=$1 AND ($5::text IS NULL OR strpos(lower(title||' '||description),lower($5))>0) AND ($6::text IS NULL OR $6=ANY(tags)) AND ($7::text IS NULL OR moderation=$7) ORDER BY ${q.sort === "votes" ? "votes DESC," : ""}created DESC,id LIMIT $3 OFFSET $4`,
+          `SELECT ${listFields},r.metadata_version AS version FROM requests r WHERE project=$1 AND ($5::text IS NULL OR strpos(lower(title||' '||description),lower($5))>0) AND ($6::text IS NULL OR EXISTS(SELECT FROM unnest(r.tags) AS tag WHERE lower(btrim(tag))=lower(btrim($6)))) AND ($7::text IS NULL OR moderation=$7) ORDER BY ${q.sort === "votes" ? "votes DESC," : ""}created DESC,id LIMIT $3 OFFSET $4`,
           [
             project,
             null,

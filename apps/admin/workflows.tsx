@@ -3,6 +3,8 @@ import React, { useState, useEffect } from "react";
 import type { Suggestion, Comment } from "@evolv/sdk";
 import type { FeedbackItem, OverviewRow, RoadItem } from "../api/content.ts";
 import type { Card, Board } from "../api/board-contracts.ts";
+import type { ProjectTag } from "../api/tags.ts";
+import { TagPicker } from "./tags.tsx";
 import { Modal } from "./dialogs.tsx";
 import {
   Notice,
@@ -462,11 +464,18 @@ export function RequestDetails({
   project,
   call,
   row,
+  catalog,
   saved,
   close,
-}: Context & { row: AdminSuggestion; saved: () => void; close: () => void }) {
+}: Context & {
+  row: AdminSuggestion;
+  catalog: ProjectTag[] | null;
+  saved: () => void;
+  close: () => void;
+}) {
   const base = "/projects/" + project.key;
   const [offset, page] = useState(0);
+  const [tags, setTags] = useState(row.tags);
   const comments = useResource<Comment[]>(
       call,
       project.comments
@@ -490,14 +499,7 @@ export function RequestDetails({
               call(base + "/requests/" + row.id + "/details", "PUT", {
                 development: f.development,
                 version: row.version,
-                tags: [
-                  ...new Set(
-                    f.tags
-                      .split(",")
-                      .map((t) => t.trim())
-                      .filter(Boolean),
-                  ),
-                ],
+                tags,
                 duplicateOf: f.duplicateOf || null,
               }),
             )
@@ -508,7 +510,9 @@ export function RequestDetails({
         }}
       >
         <fieldset
-          disabled={!project.canModerate || comments.busy || !choices.ready}
+          disabled={
+            !project.canModerate || comments.busy || !choices.ready || !catalog
+          }
         >
           <label>
             {tr("Desarrollo")}
@@ -520,14 +524,12 @@ export function RequestDetails({
               ))}
             </select>
           </label>
-          <label>
-            {tr("Etiquetas")}
-            <input
-              name="tags"
-              defaultValue={row.tags.join(", ")}
-              placeholder={tr("Separadas por comas")}
-            />
-          </label>
+          <TagPicker
+            catalog={catalog ?? []}
+            selected={tags}
+            change={setTags}
+            editable={project.canModerate}
+          />
           <label>
             {tr("Duplicada de")}
             <select

@@ -431,6 +431,9 @@ textarea::placeholder {
 .tone-rose {
   --tone: light-dark(#b97982, #daa3ac);
 }
+.tone-red {
+  --tone: light-dark(#c4424d, #f08c95);
+}
 .lanes {
   display: grid;
   grid-auto-flow: column;
@@ -1006,12 +1009,64 @@ dialog textarea {
   gap: 4px;
   margin-top: 8px;
 }
-.tags span {
+.tag-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid color-mix(in srgb, var(--tone) 55%, var(--line));
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--tone) 20%, var(--surface));
+  color: var(--ink);
+  padding: 2px 7px;
+  font-size: 12px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.tag-picker {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  font-size: 13px;
+}
+.tag-picker .tags {
+  margin: 0;
+}
+.selected-tags:empty {
+  display: none;
+}
+.tag-picker button.tag-badge {
+  min-height: 24px;
+}
+.tag-search:not(:focus-within) .tag-options {
+  display: none;
+}
+.tag-search {
+  position: relative;
+}
+.tag-options {
+  position: absolute;
+  z-index: 2;
+  inset: 100% 0 auto;
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 4px;
+  max-height: 150px;
+  overflow: auto;
   border: 1px solid var(--line);
-  border-radius: 4px;
-  padding: 1px 5px;
-  font-size: 11px;
-  color: var(--muted);
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+.tag-options button {
+  width: 100%;
+  min-height: 28px;
+  justify-content: flex-start;
+  border: 0;
+  padding: 4px 7px;
+  background: transparent;
+}
+.tag-settings-row .tag-badge {
+  margin-right: auto;
 }
 .inline-form {
   display: flex;

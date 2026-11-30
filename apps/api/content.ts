@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { Type as T, type TSchema, type Static } from "@sinclair/typebox";
 import type { PoolClient } from "pg";
+import { saveUsedTags } from "./tags.ts";
 import * as S from "../../packages/sdk/src/contracts.ts";
 import { admin, projectAccess, participant, failure } from "./access.ts";
 import { pool, transaction } from "./db.ts";
@@ -397,7 +398,14 @@ export function registerContent(app: FastifyInstance) {
       }
       const row = await db.query(
         "UPDATE requests SET tags=$3,duplicate_of=$4,development=$5,metadata_version=metadata_version+1 WHERE project=$1 AND id=$2 AND metadata_version=$6 RETURNING id",
-        [p, id, b.tags, b.duplicateOf, b.development, b.version],
+        [
+          p,
+          id,
+          await saveUsedTags(db, p, b.tags),
+          b.duplicateOf,
+          b.development,
+          b.version,
+        ],
       );
       if (!row.rowCount)
         throw failure(409, "La solicitud cambió. Actualiza la vista.");

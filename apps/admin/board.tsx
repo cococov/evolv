@@ -10,6 +10,7 @@ import {
   type Source,
 } from "./dialogs.tsx";
 import { Icon } from "./icons.tsx";
+import { fold, TagBadges } from "./tags.tsx";
 export type Call = <T>(
   path: string,
   method?: string,
@@ -18,8 +19,6 @@ export type Call = <T>(
 type Editor =
   | { kind: "card"; columnId: string; card?: Card; source?: Source }
   | { kind: "column"; column?: Column };
-const fold = (value: string) =>
-  value.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("es");
 export function Kanban({
   project,
   editable,
@@ -350,13 +349,7 @@ export function Kanban({
                       {c.description && (
                         <span className="card-desc">{c.description}</span>
                       )}
-                      {Boolean(c.tags?.length) && (
-                        <span className="tags">
-                          {c.tags!.map((t) => (
-                            <span key={t}>{t}</span>
-                          ))}
-                        </span>
-                      )}
+                      <TagBadges names={c.tags} catalog={board.tags} />
                       <span className="card-foot">
                         <span className="card-code">
                           {cardCode(project, c)}

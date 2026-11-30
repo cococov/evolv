@@ -5,7 +5,9 @@ import type { AdminSuggestion as Suggestion } from "./resources.tsx";
 import { Kanban, type Call } from "./board.tsx";
 import { Brand, Icon } from "./icons.tsx";
 import type { Source } from "./dialogs.tsx";
-import { type Project, formData } from "./resources.tsx";
+import { type Project, formData, useResource, Notice } from "./resources.tsx";
+import type { ProjectTag } from "../api/tags.ts";
+import { TagBadges } from "./tags.tsx";
 import { Feedback, Overview, Roadmap, RequestDetails } from "./workflows.tsx";
 import { SettingsView, NewProject } from "./settings.tsx";
 import { ThemePicker } from "./theme.tsx";
@@ -34,6 +36,10 @@ function Requests({
     [loading, setLoading] = useState(true),
     [error, setError] = useState("");
   const path = "/projects/" + project.key + "/requests";
+  const tags = useResource<ProjectTag[]>(
+    call,
+    project.requests ? "/projects/" + project.key + "/tags" : null,
+  );
   useEffect(() => {
     if (!project.requests) return;
     let active = true;
@@ -77,7 +83,10 @@ function Requests({
         {project.requests && (
           <button
             disabled={busy || loading}
-            onClick={() => reload((n) => n + 1)}
+            onClick={() => {
+              reload((n) => n + 1);
+              tags.reload();
+            }}
           >
             <Icon name="refresh" size={16} />
             {tr("Actualizar")}
@@ -88,6 +97,7 @@ function Requests({
         <p>{tr("Las solicitudes están deshabilitadas en este proyecto.")}</p>
       ) : (
         <div className="requests">
+          {tags.error && <Notice {...tags} />}
           <form
             className="inline-form"
             onSubmit={(e) => {
@@ -104,7 +114,12 @@ function Requests({
             </label>
             <label>
               {tr("Etiqueta")}
-              <input name="tag" maxLength={32} />
+              <input name="tag" maxLength={32} list="request-tags" />
+              <datalist id="request-tags">
+                {tags.data?.map((tag) => (
+                  <option key={tag.id} value={tag.name} />
+                ))}
+              </datalist>
             </label>
             <label>
               {tr("Moderación")}
@@ -122,8 +137,12 @@ function Requests({
           {detail && (
             <RequestDetails
               {...{ project, call, row: detail }}
+              catalog={tags.data}
               close={() => setDetail(null)}
-              saved={() => reload((n) => n + 1)}
+              saved={() => {
+                reload((n) => n + 1);
+                tags.reload();
+              }}
             />
           )}
           {error && (
@@ -148,6 +167,7 @@ function Requests({
                   </div>
                   <h2>{r.title}</h2>
                   <p>{r.description}</p>
+                  <TagBadges names={r.tags} catalog={tags.data ?? []} />
                   <button onClick={() => setDetail(r)}>
                     {tr("Ver detalle")}
                   </button>

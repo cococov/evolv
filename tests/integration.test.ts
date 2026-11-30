@@ -126,6 +126,16 @@ before(async () => {
         [hash("retired")],
       );
     }
+    if (file === "008.sql") {
+      await pool.query(`
+        INSERT INTO projects(key,name,origin) VALUES ('legacy','Demo Legacy','https://legacy.example.org');
+        INSERT INTO board_cards(project,number,column_id,position,title,priority,tags)
+          SELECT project,1,id,1,'Tarjeta previa','low',ARRAY['Historial','Feature']
+          FROM board_columns WHERE project='legacy' AND position=0;
+        INSERT INTO requests(project,client_id,title,description,tags)
+          VALUES ('legacy',gen_random_uuid(),'Solicitud previa','Etiquetas anteriores',ARRAY['Solicitud']);
+      `);
+    }
     await pool.query(await readFile("db/" + file, "utf8"));
   }
   assert.equal(
@@ -664,6 +674,149 @@ test("Private feedback becomes selected public copy, votes, a private task and a
     publicTitle: "Vistas guardadas",
   });
   const card = b.cards[0];
+  await t.test(
+    "Catalog persists tags, colors and deletion within one project",
+    async () => {
+      const catalog = await checked("GET", staff + "/tags", owner);
+      assert.deepEqual(
+        catalog.map(({ name, color }: { name: string; color: string }) => [
+          name,
+          color,
+        ]),
+        [
+          ["chore", "violet"],
+          ["doc", "blue"],
+          ["feature", "green"],
+          ["fix", "red"],
+          ["interna", "slate"],
+          ["spike", "amber"],
+          ["vistas", "slate"],
+        ],
+      );
+      const legacy = await checked(
+        "GET",
+        "/v1/admin/projects/legacy/tags",
+        owner,
+      );
+      assert.equal(
+        legacy.find((tag: { name: string }) => tag.name === "feature").color,
+        "green",
+      );
+      assert.ok(
+        legacy.some((tag: { name: string }) => tag.name === "Historial"),
+      );
+      assert.ok(
+        legacy.some((tag: { name: string }) => tag.name === "Solicitud"),
+      );
+      await checked("GET", staff + "/tags", reader, undefined, 404);
+      await checked("GET", publicPath + "/tags", access, undefined, 404);
+      const settings = await checked("GET", staff + "/settings", owner);
+      const create = {
+        version: settings.settings.version,
+        name: " Interfaz ",
+        color: "blue",
+      };
+      const added = await checked("POST", staff + "/tags", owner, create);
+      const label = added.tags.find(
+        (tag: { name: string }) => tag.name === "Interfaz",
+      );
+      assert.equal(label.color, "blue");
+      await checked(
+        "POST",
+        staff + "/tags",
+        owner,
+        { ...create, name: "interfaz", version: added.settings.version },
+        409,
+      );
+      const updated = await checked("PUT", staff + "/tags/" + label.id, owner, {
+        color: "red",
+        version: added.settings.version,
+      });
+      assert.equal(
+        updated.tags.find((tag: { id: string }) => tag.id === label.id).color,
+        "red",
+      );
+      const otherPath = "/v1/admin/projects/alpha";
+      const other = await checked("GET", otherPath + "/settings", owner);
+      await checked(
+        "DELETE",
+        otherPath + "/tags/" + label.id,
+        owner,
+        { version: other.settings.version },
+        404,
+      );
+      await checked(
+        "POST",
+        otherPath + "/tags",
+        reader,
+        { ...create, version: other.settings.version },
+        403,
+      );
+      const tag = catalog.find(
+        (tag: { name: string }) => tag.name === "vistas",
+      );
+      const changes = {
+        version: b.version,
+        type: "card.update",
+        id: card.id,
+        columnId: card.columnId,
+        beforeId: null,
+        title: card.title,
+        description: card.description,
+        priority: card.priority,
+        assignee: card.assignee,
+        tags: [" VISTAS ", "vistas", "interna"],
+      };
+      const assigned = await checked(
+        "POST",
+        staff + "/board/changes",
+        owner,
+        changes,
+      );
+      assert.deepEqual(assigned.cards[0].tags, ["vistas", "interna"]);
+      assert.equal(
+        assigned.tags.find((item: { name: string }) => item.name === "vistas")
+          .id,
+        tag.id,
+      );
+      const removed = await checked(
+        "DELETE",
+        staff + "/tags/" + tag.id,
+        owner,
+        { version: updated.settings.version },
+      );
+      assert.ok(
+        removed.tags.every((item: { id: string }) => item.id !== tag.id),
+      );
+      const board = await checked("GET", staff + "/board", owner);
+      assert.deepEqual(board.cards[0].tags, ["interna"]);
+      await checked(
+        "POST",
+        staff + "/board/changes",
+        owner,
+        { ...changes, version: assigned.version },
+        409,
+      );
+      const details = {
+        tags: ["vistas"],
+        duplicateOf: null,
+        development: "planned",
+        version: 1,
+      };
+      await checked(
+        "PUT",
+        staff + "/requests/" + converted.id + "/details",
+        owner,
+        details,
+        409,
+      );
+      assert.deepEqual((await checked("GET", request, second)).tags, []);
+      assert.deepEqual(
+        await checked("GET", otherPath + "/tags", owner),
+        other.tags,
+      );
+    },
+  );
   const road = await checked("POST", staff + "/roadmap", owner, {
     title: "Vistas de equipo",
     description: "Guarda y comparte la selección.",
@@ -885,6 +1038,7 @@ test("Private feedback becomes selected public copy, votes, a private task and a
         "participation_limits",
         "board_columns",
         "board_cards",
+        "project_tags",
         "feedback_items",
         "request_comments",
         "roadmap_entries",

@@ -123,7 +123,17 @@ try {
   await panel
     .getByLabel("Título para el tablero compartido", { exact: true })
     .fill("Una mejora para todos");
+  const tagSearch = panel.getByRole("searchbox", { name: "Etiquetas" });
+  await tagSearch.fill("fea");
+  await panel.getByRole("button", { name: "feature", exact: true }).click();
+  await tagSearch.fill("Catálogo interno");
+  await panel.getByRole("button", { name: "Crear «Catálogo interno»" }).click();
   await panel.getByRole("button", { name: "Crear tarjeta" }).click();
+  await expect(
+    panel
+      .getByRole("button", { name: /Verificar tablero/ })
+      .locator(".tone-green"),
+  ).toHaveText("feature");
   await panel.getByRole("link", { name: "Vista previa pública" }).click();
   await expect(panel.getByText("Una mejora para todos")).toBeVisible();
   await expect(panel.getByText("Detalle interno de prueba")).toHaveCount(0);
@@ -238,9 +248,19 @@ try {
       await panel
         .getByRole("link", { name: "Solicitudes", exact: true })
         .click();
-      await panel
+      const adminRequest = panel
         .getByRole("article")
-        .filter({ hasText: "Mejorar el catálogo" })
+        .filter({ hasText: "Mejorar el catálogo" });
+      await adminRequest.getByRole("button", { name: "Ver detalle" }).click();
+      await tagSearch.fill("catalogo");
+      await panel
+        .getByRole("button", { name: "Catálogo interno", exact: true })
+        .click();
+      await panel.getByRole("button", { name: "Guardar cambios" }).click();
+      await expect(adminRequest.locator(".tag-badge")).toHaveText(
+        "Catálogo interno",
+      );
+      await adminRequest
         .getByRole("button", { name: "Llevar al tablero" })
         .click();
       await panel.getByRole("button", { name: "Crear tarjeta" }).click();
@@ -320,6 +340,20 @@ try {
   await expect(gamma.getByText("Catálogo de colecciones")).toHaveCount(0);
   await accessibility(gamma, "Roadmap integrado");
   await panel.getByRole("link", { name: "Configuración" }).click();
+  await panel.getByLabel("Nombre de la etiqueta").fill("Pruebas");
+  await panel.getByLabel("Color", { exact: true }).selectOption("blue");
+  await panel.getByRole("button", { name: "Crear etiqueta" }).click();
+  const createdTag = panel.getByRole("combobox", { name: "Color de Pruebas" });
+  await expect(createdTag).toHaveValue("blue");
+  await createdTag.selectOption("red");
+  await expect(
+    panel.locator(".tag-settings-row .tone-red").filter({ hasText: "Pruebas" }),
+  ).toBeVisible();
+  panel.once("dialog", (dialog) => void dialog.accept());
+  await panel
+    .getByRole("button", { name: "Eliminar etiqueta Pruebas" })
+    .click();
+  await expect(createdTag).toHaveCount(0);
   await access.selectOption("visitor");
   await component.selectOption("roadmap");
   const snippet = await htmlCode.inputValue();

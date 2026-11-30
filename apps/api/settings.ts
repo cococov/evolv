@@ -1,10 +1,16 @@
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { PoolClient } from "pg";
 import { Type as T, type Static } from "@sinclair/typebox";
-import { uuid, params, item } from "../../packages/sdk/src/contracts.ts";
+import {
+  uuid,
+  params,
+  item,
+  tagName,
+} from "../../packages/sdk/src/contracts.ts";
 import { admin, projectAccess, failure } from "./access.ts";
 import { transaction, token, hash } from "./db.ts";
 import { audit } from "./content.ts";
+import { listTags, tagCatalog, tagColor } from "./tags.ts";
 const strict = { additionalProperties: false };
 const role = T.Union([
   T.Literal("admin"),
@@ -49,6 +55,7 @@ const result = T.Object({
   settings,
   members: T.Array(member),
   credentials: T.Array(credential),
+  tags: tagCatalog,
 });
 export type Settings = Static<typeof settings>;
 export type ProjectSettings = Static<typeof result>;
@@ -72,6 +79,7 @@ async function load(db: PoolClient, p: string) {
     settings,
     members: members.rows,
     credentials: credentials.rows,
+    tags: await listTags(db, p),
   };
 }
 export function validOrigin(value: string) {
@@ -254,6 +262,88 @@ export function registerSettings(app: FastifyInstance) {
       }),
   );
   const revision = T.Object({ version }, strict);
+  const tagBody = T.Object({ name: tagName, color: tagColor, version }, strict);
+  const tagColorBody = T.Object({ color: tagColor, version }, strict);
+  app.post(
+    base + "/tags",
+    { schema: { security, params, body: tagBody, response: { 200: result } } },
+    (r) =>
+      manage(r, async (db, p, actor) => {
+        const { name, color } = r.body as typeof tagBody.static;
+        const {
+          rows: [tag],
+        } = await db.query<{ id: string }>(
+          `INSERT INTO project_tags(project,name,color) VALUES($1,$2,$3)
+           ON CONFLICT (project,lower(name)) DO NOTHING RETURNING id`,
+          [p, name.trim(), color],
+        );
+        if (!tag) throw failure(409, "Ya existe una etiqueta con ese nombre.");
+        await audit(db, p, actor, "tag.created", tag.id);
+        return load(db, p);
+      }),
+  );
+  app.put(
+    base + "/tags/:id",
+    {
+      schema: {
+        security,
+        params: item,
+        body: tagColorBody,
+        response: { 200: result },
+      },
+    },
+    (r) =>
+      manage(r, async (db, p, actor) => {
+        const { id } = r.params as typeof item.static;
+        const { color } = r.body as typeof tagColorBody.static;
+        const tag = await db.query(
+          "UPDATE project_tags SET color=$3 WHERE project=$1 AND id=$2",
+          [p, id, color],
+        );
+        if (!tag.rowCount) throw failure(404, "Etiqueta no disponible.");
+        await audit(db, p, actor, "tag.updated", id);
+        return load(db, p);
+      }),
+  );
+  app.delete(
+    base + "/tags/:id",
+    {
+      schema: {
+        security,
+        params: item,
+        body: revision,
+        response: { 200: result },
+      },
+    },
+    (r) =>
+      manage(r, async (db, p, actor) => {
+        const { id } = r.params as typeof item.static;
+        const {
+          rows: [tag],
+        } = await db.query<{ name: string }>(
+          "DELETE FROM project_tags WHERE project=$1 AND id=$2 RETURNING name",
+          [p, id],
+        );
+        if (!tag) throw failure(404, "Etiqueta no disponible.");
+        const cards = await db.query(
+          `UPDATE board_cards c SET tags=ARRAY(SELECT name FROM unnest(c.tags) AS tag(name) WHERE lower(btrim(name))<>lower($2))
+           WHERE c.project=$1 AND EXISTS(SELECT FROM unnest(c.tags) AS tag(name) WHERE lower(btrim(name))=lower($2))`,
+          [p, tag.name],
+        );
+        if (cards.rowCount)
+          await db.query(
+            "UPDATE projects SET board_version=board_version+1 WHERE key=$1",
+            [p],
+          );
+        await db.query(
+          `UPDATE requests r SET tags=ARRAY(SELECT name FROM unnest(r.tags) AS tag(name) WHERE lower(btrim(name))<>lower($2)),metadata_version=metadata_version+1
+           WHERE r.project=$1 AND EXISTS(SELECT FROM unnest(r.tags) AS tag(name) WHERE lower(btrim(name))=lower($2))`,
+          [p, tag.name],
+        );
+        await audit(db, p, actor, "tag.deleted", id);
+        return load(db, p);
+      }),
+  );
   app.delete(
     base + "/members/:id",
     {

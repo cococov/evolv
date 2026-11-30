@@ -2,6 +2,7 @@ import { tr } from "./i18n.ts";
 import React, { useEffect, useRef, useState, type ReactNode } from "react";
 import type { Board, Card, Change, Column } from "../api/board-contracts.ts";
 import { Icon } from "./icons.tsx";
+import { TagPicker } from "./tags.tsx";
 export type Command = Change extends infer C
   ? C extends Change
     ? Omit<C, "version">
@@ -106,7 +107,7 @@ export function CardEditor({
     [priority, setPriority] = useState<Card["priority"]>(
       card?.priority ?? "medium",
     ),
-    [tags, setTags] = useState(card?.tags?.join(", ") ?? ""),
+    [tags, setTags] = useState(card?.tags ?? []),
     [publicTitle, setPublicTitle] = useState(card?.publicTitle ?? ""),
     [assignee, setAssignee] = useState(card?.assignee ?? ""),
     [column, setColumn] = useState(columnId);
@@ -157,14 +158,7 @@ export function CardEditor({
             e.preventDefault();
             if (!editable || !title.trim()) return;
             const fields = {
-              tags: [
-                ...new Set(
-                  tags
-                    .split(",")
-                    .map((t) => t.trim())
-                    .filter(Boolean),
-                ),
-              ],
+              tags,
               publicTitle,
               title,
               description,
@@ -278,14 +272,12 @@ export function CardEditor({
                 </label>
               )}
             </div>
-            <label>
-              {tr("Etiquetas")}
-              <input
-                value={tags}
-                placeholder={tr("Separadas por comas")}
-                onChange={(e) => setTags(e.target.value)}
-              />
-            </label>
+            <TagPicker
+              catalog={board.tags}
+              selected={tags}
+              change={setTags}
+              editable={editable}
+            />
             <label>
               {tr("Título para el tablero compartido")}
               <input
