@@ -301,6 +301,11 @@ export async function createApi(
     async (r) =>
       transaction(async (c) => {
         const { project } = r.params as typeof S.params.static;
+        const scope = await c.query(
+          "SELECT FROM projects WHERE key=$1 FOR SHARE",
+          [project],
+        );
+        if (!scope.rowCount) throw failure(401, "Invalid integration");
         const {
           rows: [i],
         } = await c.query(
@@ -467,9 +472,9 @@ export async function createApi(
     },
     async (r, reply) => {
       const { project, id } = r.params as typeof S.item.static;
-      const a = await staff(r, project, true);
       const { moderation } = r.body as typeof S.decision.static;
       await transaction(async (c) => {
+        const a = await staff(r, project, c);
         const {
           rows: [row],
         } = await c.query(

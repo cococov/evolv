@@ -43,6 +43,9 @@ const headers={origin:process.env.ADMIN_ORIGIN,cookie:'__Host-evolv_admin='+acce
 const board=await app.inject({url:'/v1/admin/projects/gamma/board',headers});assert.equal(board.statusCode,200);assert.equal(board.json().columns.length,4);
 const member=await app.inject({url:'/v1/admin/projects/gamma/members',method:'POST',headers,payload:{version:0,role:'reader',discordId:'100000000000000002',name:'Lector Gamma'}});assert.equal(member.statusCode,200);
 const project=await app.inject({url:'/v1/admin/projects',method:'POST',headers,payload:{key:'omega',name:'Demo Omega',origin:'https://omega.example.org'}});assert.equal(project.statusCode,201);
+const settings=await app.inject({url:'/v1/admin/projects/omega/settings',headers});assert.equal(settings.statusCode,200);
+const removed=await app.inject({url:'/v1/admin/projects/omega',method:'DELETE',headers,payload:{instanceId:settings.json().instanceId,version:settings.json().settings.version}});assert.equal(removed.statusCode,204);
+assert.equal((await app.inject({url:'/v1/admin/projects/gamma/board',headers})).statusCode,200);
 await app.close();await pool.end();
 JS
 printf '%s\n' 'Verified database restore, participant export and erasure, and application role.'

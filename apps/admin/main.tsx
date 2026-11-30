@@ -305,6 +305,21 @@ function Panel() {
     };
   }, [signedIn, call, revision]);
   const selected = projects?.find((p) => p.key === key);
+  function projectDeleted(deletedKey: string) {
+    setProjects(
+      (current) => current?.filter((p) => p.key !== deletedKey) ?? current,
+    );
+    const url = new URL(location.href);
+    const requested = url.searchParams.get("proyecto");
+    if (!requested || requested === deletedKey) {
+      url.searchParams.delete("proyecto");
+      url.hash = "global";
+      history.replaceState(null, "", url);
+      setView("global");
+      setSource(null);
+    }
+    refreshProjects((n) => n + 1);
+  }
   return (
     <>
       <header className="app-header">
@@ -475,6 +490,7 @@ function Panel() {
               project={selected}
               call={call}
               updated={() => refreshProjects((n) => n + 1)}
+              deleted={projectDeleted}
             />
           ) : (
             <p>{tr("Se requiere administración del proyecto.")}</p>

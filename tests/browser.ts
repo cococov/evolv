@@ -374,6 +374,26 @@ try {
   await accessibility(panel, "Tablero oscuro en inglés");
   await panel.getByLabel("Idioma / Language").selectOption("es");
   console.log("Verified packaged consumer: gamma");
+  await panel.getByRole("link", { name: "Configuración" }).click();
+  const deleteProject = panel.getByRole("button", {
+    name: "Eliminar proyecto",
+  });
+  panel.once("dialog", async (dialog) => {
+    expect(dialog.message()).toContain("Demo Gamma");
+    await dialog.dismiss();
+  });
+  await deleteProject.click();
+  await expect(deleteProject).toBeVisible();
+  panel.once("dialog", (dialog) => dialog.accept());
+  await deleteProject.click();
+  await expect(panel).toHaveURL(/#global$/);
+  await panel.getByRole("link", { name: "Tablero", exact: true }).click();
+  await expect(
+    panel.getByRole("combobox", { name: "Proyecto", exact: true }),
+  ).toHaveValue("alpha");
+  await expect(panel.getByRole("option", { name: "Demo Gamma" })).toHaveCount(
+    0,
+  );
   await panel.getByRole("button", { name: "Cerrar sesión" }).click();
   await expect(
     panel.getByRole("link", { name: "Continuar con Discord" }),

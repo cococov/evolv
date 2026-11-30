@@ -45,6 +45,7 @@ const settings = T.Object(
 const member = T.Object({ id: uuid, name: T.String(), role });
 const credential = T.Object({ id: uuid, revoked: T.Boolean() });
 const result = T.Object({
+  instanceId: uuid,
   settings,
   members: T.Array(member),
   credentials: T.Array(credential),
@@ -53,9 +54,9 @@ export type Settings = Static<typeof settings>;
 export type ProjectSettings = Static<typeof result>;
 async function load(db: PoolClient, p: string) {
   const {
-    rows: [settings],
+    rows: [{ instanceId, ...settings }],
   } = await db.query(
-    `SELECT name,${Object.keys(flags).join(",")},array_prepend(origin,extra_origins) AS origins,locale,accent,participation_limit,settings_version AS version FROM projects WHERE key=$1`,
+    `SELECT instance_id AS "instanceId",name,${Object.keys(flags).join(",")},array_prepend(origin,extra_origins) AS origins,locale,accent,participation_limit,settings_version AS version FROM projects WHERE key=$1`,
     [p],
   );
   const members = await db.query(
@@ -66,7 +67,12 @@ async function load(db: PoolClient, p: string) {
     "SELECT id,revoked FROM integrations WHERE project=$1 ORDER BY revoked,id",
     [p],
   );
-  return { settings, members: members.rows, credentials: credentials.rows };
+  return {
+    instanceId,
+    settings,
+    members: members.rows,
+    credentials: credentials.rows,
+  };
 }
 export function validOrigin(value: string) {
   try {
@@ -117,6 +123,45 @@ export function registerSettings(app: FastifyInstance) {
     base + "/settings",
     { schema: { security, params, response: { 200: result } } },
     (r) => manage(r, load),
+  );
+  const deletion = T.Object({ instanceId: uuid, version }, strict);
+  app.delete(
+    base,
+    {
+      schema: { security, params, body: deletion, response: { 204: T.Null() } },
+    },
+    async (r, reply) => {
+      const { project } = r.params as typeof params.static;
+      const { instanceId, version } = r.body as typeof deletion.static;
+      await transaction(async (db) => {
+        const { manage, scope } = await projectAccess(r, project, true, db);
+        if (!manage)
+          throw failure(403, "Se requiere administración del proyecto.");
+        if (
+          scope.instance_id !== instanceId ||
+          scope.settings_version !== version
+        )
+          throw failure(409, "La configuración cambió. Actualiza la vista.");
+
+        for (const table of [
+          "participant_sessions",
+          "participation_limits",
+          "votes",
+          "request_comments",
+          "feedback_items",
+          "roadmap_entries",
+          "board_cards",
+          "board_columns",
+          "requests",
+          "identities",
+          "integrations",
+          "members",
+        ])
+          await db.query(`DELETE FROM ${table} WHERE project=$1`, [project]);
+        await db.query("DELETE FROM projects WHERE key=$1", [project]);
+      });
+      return reply.code(204).send();
+    },
   );
   app.put(
     base + "/settings",

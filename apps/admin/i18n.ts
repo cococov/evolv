@@ -31,6 +31,11 @@ const english: Record<string, string> = {
     "The board changed. Review the latest version before saving again.",
   "La configuración cambió. Actualiza la vista.":
     "Settings changed. Refresh this view.",
+  "Eliminar proyecto": "Delete project",
+  "Se borrarán los datos del proyecto y sus integraciones dejarán de funcionar.":
+    "The project's data will be deleted and its integrations will stop working.",
+  "¿Eliminar «{name}» ({key}) y todos sus datos? Esta acción es permanente.":
+    "Delete “{name}” ({key}) and all its data? This action is permanent.",
   "Usa orígenes HTTPS exactos o localhost.":
     "Use exact HTTPS origins or localhost.",
   "El nombre ya está en uso.": "This name is already in use.",

@@ -109,12 +109,31 @@ export function SettingsView({
   call,
   project,
   updated,
-}: Context & { updated: () => void }) {
+  deleted,
+}: Context & { updated: () => void; deleted: (key: string) => void }) {
   const base = "/projects/" + project.key;
   const resource = useResource<ProjectSettings>(call, base + "/settings");
   const [secret, setSecret] = useState("");
   const data = resource.data,
     s = data?.settings;
+  async function removeProject() {
+    if (!data || resource.busy) return;
+    const message = tr(
+      "¿Eliminar «{name}» ({key}) y todos sus datos? Esta acción es permanente.",
+    )
+      .replace("{key}", () => project.key)
+      .replace("{name}", () => data.settings.name);
+    if (!confirm(message)) return;
+    if (
+      await resource.run(() =>
+        call(base, "DELETE", {
+          instanceId: data.instanceId,
+          version: data.settings.version,
+        }),
+      )
+    )
+      deleted(project.key);
+  }
   async function change(path: string, method: string, fields: object = {}) {
     if (!s) return;
     await resource.run(async () => {
@@ -339,6 +358,21 @@ export function SettingsView({
               ))}
               <button disabled={resource.busy} onClick={() => void issue()}>
                 {tr("Generar credencial")}
+              </button>
+            </section>
+            <section className="settings-form">
+              <h2>{tr("Eliminar proyecto")}</h2>
+              <p>
+                {tr(
+                  "Se borrarán los datos del proyecto y sus integraciones dejarán de funcionar.",
+                )}
+              </p>
+              <button
+                className="danger"
+                disabled={resource.busy}
+                onClick={() => void removeProject()}
+              >
+                {tr("Eliminar proyecto")}
               </button>
             </section>
           </div>

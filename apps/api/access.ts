@@ -31,17 +31,30 @@ export async function projectAccess(
     [project, actor.id, actor.owner],
   );
   if (!scope) throw failure(404, "Project unavailable");
-  if (write && !actor.owner && !["admin", "collaborator"].includes(scope.role))
-    throw failure(403, "Permission denied");
+  let role = scope.role;
+  if (write && !actor.owner) {
+    // A membership can change while this transaction waits for the project lock.
+    const membership = await db.query(
+      "SELECT role FROM members WHERE project=$1 AND admin=$2",
+      [project, actor.id],
+    );
+    role = membership.rows[0]?.role;
+    if (!["admin", "collaborator"].includes(role))
+      throw failure(403, "Permission denied");
+  }
   return {
     actor,
     scope,
     requests: scope.requests as boolean,
-    manage: actor.owner || scope.role === "admin",
+    manage: actor.owner || role === "admin",
   };
 }
-export async function staff(r: FastifyRequest, project: string, write = false) {
-  const access = await projectAccess(r, project, write);
+export async function staff(
+  r: FastifyRequest,
+  project: string,
+  db?: PoolClient,
+) {
+  const access = await projectAccess(r, project, !!db, db);
   if (!access.requests) throw failure(403, "Requests disabled");
   return access.actor;
 }

@@ -540,7 +540,7 @@ test("Project Kanban persists ordered cards, validates membership and rejects st
   );
 });
 
-test("Private feedback becomes selected public copy, votes, a private task and an explicitly published milestone", async () => {
+test("Private feedback becomes selected public copy, votes, a private task and an explicitly published milestone", async (t) => {
   const project = "delta",
     staff = "/v1/admin/projects/" + project,
     publicPath = "/v1/projects/" + project;
@@ -801,6 +801,169 @@ test("Private feedback becomes selected public copy, votes, a private task and a
     version: member.settings.version,
   });
   await checked("GET", staff + "/requests", reader, undefined, 404);
+
+  await t.test(
+    "Project deletion is authorized, scoped, and safe to retry after key reuse",
+    async () => {
+      const path = "/v1/admin/projects/delta";
+      const publicPath = "/v1/projects/delta";
+      const settings = (await req("GET", path + "/settings", owner)).json();
+      const credential = (
+        await req("POST", path + "/credentials", owner, {
+          version: settings.settings.version,
+        })
+      ).json().credential;
+      const access = (
+        await req("POST", publicPath + "/session", credential, {
+          subject: "account-deletion",
+        })
+      ).json().accessToken;
+
+      const unassigned = {
+        instanceId: settings.instanceId,
+        version: settings.settings.version + 1,
+      };
+      assert.equal(
+        (await req("DELETE", path, undefined, unassigned)).statusCode,
+        401,
+      );
+      assert.equal(
+        (await req("DELETE", path, reader, unassigned)).statusCode,
+        404,
+      );
+      for (const role of ["reader", "collaborator", "admin"]) {
+        const { version } = (await req("GET", path + "/settings", owner)).json()
+          .settings;
+        const member = await req("POST", path + "/members", owner, {
+          discordId: readerId,
+          name: "Lector demo",
+          role,
+          version,
+        });
+        assert.equal(member.statusCode, 200);
+        if (role !== "admin")
+          assert.equal(
+            (
+              await req("DELETE", path, reader, {
+                instanceId: settings.instanceId,
+                version: member.json().settings.version,
+              })
+            ).statusCode,
+            403,
+          );
+      }
+      const {
+        rows: [existing],
+      } = await pool.query(
+        "SELECT id,author FROM requests WHERE project='delta' LIMIT 1",
+      );
+      await pool.query(
+        "INSERT INTO requests(project,author,client_id,title,description,duplicate_of) VALUES('delta',$1,gen_random_uuid(),'Duplicada','Solicitud duplicada',$2)",
+        [existing.author, existing.id],
+      );
+      await pool.query(
+        "UPDATE board_cards SET assignee=(SELECT admin FROM members WHERE project='delta') WHERE project='delta'",
+      );
+      const current = (await req("GET", path + "/settings", reader)).json();
+      const confirmed = {
+        instanceId: current.instanceId,
+        version: current.settings.version,
+      };
+      assert.equal(
+        (await req("DELETE", path, reader, unassigned)).statusCode,
+        409,
+      );
+
+      const tables = [
+        "members",
+        "integrations",
+        "identities",
+        "participant_sessions",
+        "requests",
+        "votes",
+        "audit",
+        "participation_limits",
+        "board_columns",
+        "board_cards",
+        "feedback_items",
+        "request_comments",
+        "roadmap_entries",
+      ];
+      const counts = () =>
+        Promise.all(
+          tables.map(
+            async (table) =>
+              (
+                await pool.query(
+                  `SELECT count(*) FILTER (WHERE project='delta')::int AS target, count(*) FILTER (WHERE project<>'delta')::int AS others FROM ${table}`,
+                )
+              ).rows[0],
+          ),
+        );
+      const before = await counts();
+      assert.ok(before.every((row) => row.target > 0));
+      const concurrent = await Promise.all([
+        req("DELETE", path, reader, confirmed),
+        req("DELETE", path, owner, confirmed),
+        req("POST", publicPath + "/session", credential, {
+          subject: "account-concurrent",
+        }),
+      ]);
+      assert.deepEqual(
+        concurrent
+          .slice(0, 2)
+          .map((r) => r.statusCode)
+          .sort(),
+        [204, 404],
+      );
+      assert.ok([200, 401].includes(concurrent[2].statusCode));
+      assert.deepEqual(
+        await counts(),
+        before.map(({ others }) => ({ target: 0, others })),
+      );
+      assert.equal((await req("GET", publicPath + "/config")).statusCode, 404);
+      assert.equal(
+        (await req("GET", publicPath + "/requests", access)).statusCode,
+        404,
+      );
+      assert.equal(
+        (
+          await req("POST", publicPath + "/session", credential, {
+            subject: "account-deletion",
+          })
+        ).statusCode,
+        401,
+      );
+      assert.equal(
+        (await req("GET", "/v1/admin/projects/alpha/requests", reader))
+          .statusCode,
+        200,
+      );
+
+      assert.equal(
+        (
+          await req("POST", "/v1/admin/projects", owner, {
+            key: "delta",
+            name: "Otra demo Delta",
+            origin: "https://delta.example.org",
+          })
+        ).statusCode,
+        201,
+      );
+      const reused = (await req("GET", path + "/settings", owner)).json();
+      assert.notEqual(reused.instanceId, confirmed.instanceId);
+      assert.equal(
+        (
+          await req("DELETE", path, owner, {
+            ...confirmed,
+            version: reused.settings.version,
+          })
+        ).statusCode,
+        409,
+      );
+      assert.equal((await req("GET", publicPath + "/config")).statusCode, 200);
+    },
+  );
 });
 
 test("Participation policies, duplicate links and retry keys stay scoped to the project", async () => {
