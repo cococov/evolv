@@ -186,6 +186,7 @@ const english: Record<string, string> = {
     "Delete “{name}” from the project? It will be removed from cards and requests that use it.",
   "Feedback deshabilitado.": "Feedback is disabled.",
   Filtrar: "Filter",
+  "Filtrar por etiqueta": "Filter by tag",
   "Filtrar por prioridad": "Filter by priority",
   "Generar credencial": "Generate credential",
   "Guardando…": "Saving…",
