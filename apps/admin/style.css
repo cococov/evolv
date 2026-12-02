@@ -376,6 +376,75 @@ textarea::placeholder {
   background: var(--tint);
   border-color: var(--accent);
 }
+.tag-filter {
+  position: relative;
+}
+.tag-filter-trigger {
+  display: flex;
+  gap: 7px;
+  min-height: 37px;
+  padding: 7px 9px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.tag-filter-trigger.selected,
+.tag-filter-trigger[aria-expanded="true"] {
+  background: var(--tint);
+  border-color: var(--accent);
+}
+.tag-filter-panel {
+  position: absolute;
+  z-index: 2;
+  inset: 100% auto auto 0;
+  width: 240px;
+  margin-top: 4px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+.tag-filter-panel .search-box {
+  width: 100%;
+  min-width: 0;
+}
+.tag-filter-options {
+  max-height: min(14rem, 38vh);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.tag-filter-options:has(label) {
+  margin-top: 6px;
+}
+.tag-filter-options label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  padding: 4px 6px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.tag-filter-options label:hover,
+.tag-filter-options label:focus-within {
+  background: var(--lane);
+}
+.tag-filter-options input {
+  flex: none;
+  margin: 0;
+}
+.tag-filter-empty {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+.tag-filter-empty:not(:empty) {
+  padding: 8px 6px 2px;
+}
 .quiet,
 .icon-button,
 .text-button {
@@ -961,6 +1030,7 @@ dialog textarea {
     font-size: 13px;
   }
   .toolbar {
+    position: relative;
     flex-wrap: wrap;
     gap: 8px;
     padding: 14px 0;
@@ -968,6 +1038,13 @@ dialog textarea {
   .search-box {
     flex: 1;
     min-width: 130px;
+  }
+  .tag-filter {
+    position: static;
+  }
+  .tag-filter-panel {
+    inset: auto 0 auto auto;
+    max-width: 100%;
   }
   .toolbar-end {
     margin-left: 0;

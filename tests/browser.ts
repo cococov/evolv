@@ -134,18 +134,63 @@ try {
       .getByRole("button", { name: /Verificar tablero/ })
       .locator(".tone-green"),
   ).toHaveText("feature");
-  const tagFilter = panel.getByRole("combobox", {
-    name: "Filtrar por etiqueta",
+  const taggedCard = panel.getByRole("button", {
+    name: /Revisar la navegación por teclado/,
   });
-  await tagFilter.selectOption({ label: "Catálogo interno" });
+  await taggedCard.click();
+  await tagSearch.fill("doc");
+  await panel.getByRole("button", { name: "doc", exact: true }).click();
+  await panel.getByRole("button", { name: "Guardar cambios" }).click();
+  await expect(taggedCard.locator(".tag-badge")).toHaveText("doc");
+
+  const tagFilter = panel.getByRole("button", { name: /^Etiquetas/ });
+  const filterSearch = panel.getByRole("searchbox", {
+    name: "Buscar etiquetas",
+  });
+  const catalogTag = panel.getByRole("checkbox", { name: "Catálogo interno" });
+  const docTag = panel.getByRole("checkbox", { name: "doc", exact: true });
+  await tagFilter.click();
+  await expect(filterSearch).toBeFocused();
+  await accessibility(panel, "Filtro de etiquetas abierto");
+  await filterSearch.fill("sin coincidencias");
+  await expect(
+    panel.getByText("Sin coincidencias", { exact: true }),
+  ).toBeVisible();
+  await filterSearch.fill("CATALOGO");
+  await expect(panel.getByRole("checkbox")).toHaveCount(1);
+  await catalogTag.check();
   await expect(panel.locator(".task-card")).toHaveCount(1);
   await expect(panel.locator(".task-card")).toContainText("Verificar tablero");
+  await filterSearch.fill("do");
+  await docTag.press("Space");
+  await expect(docTag).toBeChecked();
+  await expect(tagFilter).toHaveText("Etiquetas (2)");
+  await expect(panel.locator(".task-card")).toHaveCount(2);
+  await expect(taggedCard).toBeVisible();
+  await filterSearch.fill("");
+  await expect(catalogTag).toBeChecked();
+  await docTag.press("Escape");
+  await expect(tagFilter).toBeFocused();
+  await expect(filterSearch).toBeHidden();
+  await tagFilter.click();
+  await docTag.uncheck();
+  await expect(panel.locator(".task-card")).toHaveCount(1);
+  await expect(tagFilter).toHaveText("Etiquetas (1)");
+  const priorityFilter = panel.getByRole("combobox", {
+    name: "Filtrar por prioridad",
+  });
+  await priorityFilter.focus();
+  await expect(filterSearch).toBeHidden();
+  await priorityFilter.selectOption("high");
+  await expect(panel.locator(".task-card")).toHaveCount(0);
+  await priorityFilter.selectOption("medium");
+  await expect(panel.locator(".task-card")).toHaveCount(1);
   await panel
     .getByRole("searchbox", { name: "Buscar tarjetas" })
     .fill("sin coincidencias");
   await expect(panel.locator(".task-card")).toHaveCount(0);
   await panel.getByRole("button", { name: "Limpiar filtros" }).click();
-  await expect(tagFilter).toHaveValue("");
+  await expect(tagFilter).toHaveText("Etiquetas");
   await expect(panel.locator(".task-card")).toHaveCount(8);
   await panel.getByRole("link", { name: "Vista previa pública" }).click();
   await expect(panel.getByText("Una mejora para todos")).toBeVisible();
@@ -164,6 +209,11 @@ try {
     area.getByRole("button", { name: /Verificar tablero/ }),
   ).toBeVisible();
   await panel.setViewportSize({ width: 390, height: 844 });
+  await tagFilter.click();
+  await expect(filterSearch).toBeInViewport({ ratio: 1 });
+  await expect(catalogTag).not.toBeChecked();
+  await panel.getByRole("heading", { name: "Tablero Kanban" }).click();
+  await expect(filterSearch).toBeHidden();
   await area.getByRole("button", { name: /Verificar tablero/ }).focus();
   await panel.keyboard.press("Enter");
   await accessibility(panel, "Detalle de tarjeta en móvil");
