@@ -134,6 +134,19 @@ try {
       .getByRole("button", { name: /Verificar tablero/ })
       .locator(".tone-green"),
   ).toHaveText("feature");
+  const tagFilter = panel.getByRole("combobox", {
+    name: "Filtrar por etiqueta",
+  });
+  await tagFilter.selectOption({ label: "Catálogo interno" });
+  await expect(panel.locator(".task-card")).toHaveCount(1);
+  await expect(panel.locator(".task-card")).toContainText("Verificar tablero");
+  await panel
+    .getByRole("searchbox", { name: "Buscar tarjetas" })
+    .fill("sin coincidencias");
+  await expect(panel.locator(".task-card")).toHaveCount(0);
+  await panel.getByRole("button", { name: "Limpiar filtros" }).click();
+  await expect(tagFilter).toHaveValue("");
+  await expect(panel.locator(".task-card")).toHaveCount(8);
   await panel.getByRole("link", { name: "Vista previa pública" }).click();
   await expect(panel.getByText("Una mejora para todos")).toBeVisible();
   await expect(panel.getByText("Detalle interno de prueba")).toHaveCount(0);

@@ -12,7 +12,7 @@ export const tagColors: Record<ProjectTag["color"], string> = {
   red: tr("Rojo"),
 };
 
-const tagKey = (name: string) => name.trim().toLowerCase();
+export const tagKey = (name: string) => name.trim().toLowerCase();
 export const fold = (value: string) =>
   value.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("es");
 
