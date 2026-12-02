@@ -375,10 +375,20 @@ test("Discord requires a live browser-bound attempt and a linked admin, and revo
     mismatch.headers.location,
     process.env.ADMIN_ORIGIN + "/?login=denied",
   );
+  const {
+    rows: [clock],
+  } = await pool.query("SELECT clock_timestamp() AS start");
   const allowed = await finish(flow);
-  const access = allowed.cookies.find(
-    (c) => c.name === "__Host-evolv_admin",
-  )!.value;
+  const cookie = allowed.cookies.find((c) => c.name === "__Host-evolv_admin")!;
+  const access = cookie.value;
+  assert.equal(cookie.maxAge, 7 * 24 * 60 * 60);
+  const {
+    rows: [session],
+  } = await pool.query(
+    "SELECT expires BETWEEN $2::timestamptz + interval '168 hours' AND clock_timestamp() + interval '168 hours' AS full_week FROM admin_sessions WHERE digest=$1",
+    [hash(access), clock.start],
+  );
+  assert.equal(session.full_week, true);
   assert.equal(
     (await finish(flow)).headers.location,
     process.env.ADMIN_ORIGIN + "/?login=denied",

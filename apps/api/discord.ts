@@ -4,6 +4,7 @@ import { pool, token, hash } from "./db.ts";
 
 const authPath = "/v1/admin/auth/discord";
 export const discordId = /^[1-9][0-9]{16,19}$/;
+const adminSessionSeconds = 7 * 24 * 60 * 60;
 const opaque = /^[A-Za-z0-9_-]{43}$/;
 
 function cookieName(kind: string) {
@@ -140,12 +141,12 @@ export function registerDiscord(
       return reply.redirect(denied);
     const session = token();
     const inserted = await pool.query(
-      "INSERT INTO admin_sessions (digest,admin,expires,discord_id) SELECT $1,id,now()+interval '1 hour',discord_id FROM admins WHERE discord_id=$2",
-      [hash(session), id],
+      "INSERT INTO admin_sessions (digest,admin,expires,discord_id) SELECT $1,id,now()+$3 * interval '1 second',discord_id FROM admins WHERE discord_id=$2",
+      [hash(session), id, adminSessionSeconds],
     );
     if (!inserted.rowCount) return reply.redirect(denied);
     return reply
-      .header("Set-Cookie", cookie("admin", session, 3600))
+      .header("Set-Cookie", cookie("admin", session, adminSessionSeconds))
       .redirect(origin + "/");
   });
   app.delete(
