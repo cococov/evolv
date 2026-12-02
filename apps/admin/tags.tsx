@@ -1,4 +1,4 @@
-import React, { useId, useRef, useState } from "react";
+import React, { useEffect, useId, useRef, useState } from "react";
 import type { ProjectTag } from "../api/tags.ts";
 import { Icon } from "./icons.tsx";
 import { tr } from "./i18n.ts";
@@ -50,6 +50,111 @@ export function TagBadges({
         />
       ))}
     </span>
+  );
+}
+
+export function TagFilter({
+  catalog,
+  selected,
+  change,
+}: {
+  catalog: ProjectTag[];
+  selected: ReadonlySet<string>;
+  change: (tags: Set<string>) => void;
+}) {
+  const id = useId();
+  const root = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const needle = fold(query.trim());
+  const matches = catalog.filter((tag) => fold(tag.name).includes(needle));
+
+  function close() {
+    setOpen(false);
+    setQuery("");
+  }
+
+  useEffect(() => {
+    if (!open) return;
+    function dismiss(event: PointerEvent) {
+      if (!root.current?.contains(event.target as Node)) close();
+    }
+    document.addEventListener("pointerdown", dismiss);
+    return () => document.removeEventListener("pointerdown", dismiss);
+  }, [open]);
+
+  return (
+    <div
+      className="tag-filter"
+      ref={root}
+      onBlur={(e) => {
+        if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget))
+          close();
+      }}
+      onKeyDown={(e) => {
+        if (e.key !== "Escape" || !open || e.nativeEvent.isComposing) return;
+        e.preventDefault();
+        close();
+        trigger.current?.focus();
+      }}
+    >
+      <button
+        className={"tag-filter-trigger" + (selected.size ? " selected" : "")}
+        type="button"
+        ref={trigger}
+        aria-expanded={open}
+        aria-controls={open ? id : undefined}
+        onClick={() => (open ? close() : setOpen(true))}
+      >
+        <Icon name="filter" size={16} />
+        <span>
+          {tr("Etiquetas")}
+          {selected.size > 0 && ` (${selected.size})`}
+        </span>
+        <Icon name="chevron" size={14} />
+      </button>
+      {open && (
+        <div className="tag-filter-panel" id={id}>
+          <div className="search-box">
+            <Icon name="search" size={16} />
+            <input
+              type="search"
+              aria-label={tr("Buscar etiquetas")}
+              placeholder={tr("Buscar etiquetas") + "…"}
+              autoComplete="off"
+              autoFocus
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+          </div>
+          <fieldset className="tag-filter-options">
+            <legend className="sr-only">{tr("Etiquetas")}</legend>
+            {matches.map(({ id, name, color }) => {
+              const key = tagKey(name);
+              return (
+                <label key={id}>
+                  <input
+                    type="checkbox"
+                    checked={selected.has(key)}
+                    onChange={(e) => {
+                      const next = new Set(selected);
+                      if (e.target.checked) next.add(key);
+                      else next.delete(key);
+                      change(next);
+                    }}
+                  />
+                  <TagBadge name={name} color={color} />
+                </label>
+              );
+            })}
+          </fieldset>
+          <p className="tag-filter-empty" role="status">
+            {!matches.length && tr("Sin coincidencias")}
+          </p>
+        </div>
+      )}
+    </div>
   );
 }
 

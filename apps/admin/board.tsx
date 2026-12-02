@@ -10,7 +10,7 @@ import {
   type Source,
 } from "./dialogs.tsx";
 import { Icon } from "./icons.tsx";
-import { fold, TagBadges, tagKey } from "./tags.tsx";
+import { fold, TagBadges, TagFilter, tagKey } from "./tags.tsx";
 export type Call = <T>(
   path: string,
   method?: string,
@@ -37,7 +37,7 @@ export function Kanban({
     [refresh, setRefresh] = useState(0),
     [search, setSearch] = useState(""),
     [priority, setPriority] = useState(""),
-    [tag, setTag] = useState(""),
+    [tags, setTags] = useState(() => new Set<string>()),
     [dragged, setDragged] = useState<string | null>(null),
     [target, setTarget] = useState<{
       column: string;
@@ -117,7 +117,7 @@ export function Kanban({
   const visible = (board?.cards ?? []).filter(
     (c) =>
       (!priority || c.priority === priority) &&
-      (!tag || c.tags?.some((name) => tagKey(name) === tag)) &&
+      (!tags.size || c.tags?.some((name) => tags.has(tagKey(name)))) &&
       (!needle ||
         fold(
           [
@@ -129,7 +129,7 @@ export function Kanban({
           ].join(" "),
         ).includes(needle)),
   );
-  const filtered = Boolean(needle || priority || tag);
+  const filtered = Boolean(needle || priority || tags.size);
   const canDrag = editable && !busy && !filtered;
   function resetDrag() {
     setDragged(null);
@@ -223,22 +223,11 @@ export function Kanban({
           </select>
           <Icon name="chevron" size={14} />
         </label>
-        <label className={"filter-select" + (tag ? " selected" : "")}>
-          <Icon name="filter" size={16} />
-          <select
-            aria-label={tr("Filtrar por etiqueta")}
-            value={tag}
-            onChange={(e) => setTag(e.target.value)}
-          >
-            <option value="">{tr("Etiqueta")}</option>
-            {board?.tags.map(({ id, name }) => (
-              <option key={id} value={tagKey(name)}>
-                {name}
-              </option>
-            ))}
-          </select>
-          <Icon name="chevron" size={14} />
-        </label>
+        <TagFilter
+          catalog={board?.tags ?? []}
+          selected={tags}
+          change={setTags}
+        />
         <div className="toolbar-end">
           {editable && (
             <button
@@ -279,7 +268,7 @@ export function Kanban({
             onClick={() => {
               setSearch("");
               setPriority("");
-              setTag("");
+              setTags(new Set());
             }}
           >
             {tr("Limpiar filtros")}
