@@ -36,6 +36,7 @@ test "$(psql -d fixture -Atc "SELECT count(*) FROM identities WHERE project='gam
 export DATABASE_URL="postgresql://evolv_app@localhost/recovered?host=$encoded&port=$PGPORT"
 node --input-type=module <<'JS'
 import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
 import {pool,hash,token} from './apps/api/db.ts';
 import {createApi} from './apps/api/app.ts';
 const access=token();await pool.query("INSERT INTO admin_sessions SELECT $1,id,now()+interval '10 minutes',discord_id FROM admins WHERE owner",[hash(access)]);
@@ -43,6 +44,32 @@ const headers={origin:process.env.ADMIN_ORIGIN,cookie:'__Host-evolv_admin='+acce
 const board=await app.inject({url:'/v1/admin/projects/gamma/board',headers});assert.equal(board.statusCode,200);assert.equal(board.json().columns.length,4);
 const member=await app.inject({url:'/v1/admin/projects/gamma/members',method:'POST',headers,payload:{version:0,role:'reader',discordId:'100000000000000002',name:'Lector Gamma'}});assert.equal(member.statusCode,200);
 const project=await app.inject({url:'/v1/admin/projects',method:'POST',headers,payload:{key:'omega',name:'Demo Omega',origin:'https://omega.example.org'}});assert.equal(project.statusCode,201);
+const base='/v1/projects/omega';
+const admin='/v1/admin/projects/omega';
+const session=await app.inject({url:base+'/session',method:'POST',headers:{authorization:'Bearer '+project.json().credential},payload:{subject:'demo-participant'}});
+assert.equal(session.statusCode,200,session.body);
+const participant={authorization:'Bearer '+session.json().accessToken};
+const suggestion=await app.inject({url:base+'/requests',method:'POST',headers:participant,payload:{title:'Demo suggestion',description:'Verify the restricted application role.',clientId:randomUUID()}});
+assert.equal(suggestion.statusCode,201,suggestion.body);
+const detail='/requests/'+suggestion.json().id;
+const approved=await app.inject({url:admin+detail+'/moderation',method:'PUT',headers,payload:{moderation:'approved'}});
+assert.equal(approved.statusCode,204,approved.body);
+const staffReply=await app.inject({url:admin+detail+'/staff-comments',method:'POST',headers,payload:{body:'Demo reply'}});
+assert.equal(staffReply.statusCode,204,staffReply.body);
+const reply=await app.inject({url:base+detail+'/comments',method:'POST',headers:participant,payload:{body:'Demo participant comment',clientId:randomUUID()}});
+assert.equal(reply.statusCode,200,reply.body);
+const blocked=await app.inject({url:admin+'/request-comment-blocks/'+reply.json().id,method:'PUT',headers,payload:{blocked:true}});
+assert.equal(blocked.statusCode,204,blocked.body);
+const discussion=await app.inject({url:base+detail+'/discussion',headers:participant});
+assert.equal(discussion.statusCode,200,discussion.body);
+assert.equal(discussion.json().blocked,true);
+assert.equal(discussion.json().comments.find(comment=>comment.staff)?.body,'Demo reply');
+const kanban=await app.inject({url:base+'/requests?moderation=approved&development=backlog',headers:participant});
+assert.equal(kanban.statusCode,200,kanban.body);
+assert.equal(kanban.json()[0]?.id,suggestion.json().id);
+const notices=await app.inject({url:base+'/request-notifications',headers:participant});
+assert.equal(notices.statusCode,200,notices.body);
+assert.equal(notices.json().items[0]?.kind,'approved');
 const settings=await app.inject({url:'/v1/admin/projects/omega/settings',headers});assert.equal(settings.statusCode,200);
 const removed=await app.inject({url:'/v1/admin/projects/omega',method:'DELETE',headers,payload:{instanceId:settings.json().instanceId,version:settings.json().settings.version}});assert.equal(removed.statusCode,204);
 assert.equal((await app.inject({url:'/v1/admin/projects/gamma/board',headers})).statusCode,200);
