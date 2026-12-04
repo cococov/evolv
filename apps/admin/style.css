@@ -59,7 +59,8 @@ textarea {
 }
 button,
 .primary,
-.secondary {
+.secondary,
+.request-admin-actions > summary {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1312,6 +1313,17 @@ dialog textarea {
 }
 .request-admin-actions {
   margin-top: .8rem;
+}
+.request-admin-actions > summary {
+  display: list-item;
+  width: fit-content;
+  list-style-position: inside;
+  user-select: none;
+}
+.request-admin-actions > summary:hover,
+.request-admin-actions[open] > summary {
+  background: var(--lane);
+  border-color: var(--subtle);
 }
 .request-admin-actions button {
   margin: .55rem .55rem 0 0;

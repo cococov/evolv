@@ -267,6 +267,19 @@ try {
       .getByRole("combobox", { name: "Proyecto", exact: true })
       .selectOption(p);
     await panel.getByRole("button", { name: "Actualizar" }).click();
+    const requestCard = panel.locator("article").filter({
+      has: panel.getByRole("heading", { name: "Vista " + p, exact: true }),
+    });
+    const moreActions = requestCard.getByText("Más acciones", { exact: true });
+    const deleteRequest = requestCard.getByRole("button", {
+      name: "Eliminar solicitud",
+    });
+    await expect(moreActions).toHaveCSS("cursor", "pointer");
+    await expect(deleteRequest).toBeHidden();
+    await moreActions.click();
+    await expect(deleteRequest).toBeVisible();
+    await moreActions.press("Enter");
+    await expect(deleteRequest).toBeHidden();
     await panel.getByRole("button", { name: "Aprobar" }).click();
     await expect(panel.locator(".pill")).toHaveText("Aprobada");
     await view.getByRole("button", { name: "Actualizar" }).click();
