@@ -88,9 +88,11 @@ function req(
   url: string,
   access?: string,
   payload?: object,
+  remoteAddress?: string,
 ) {
   return app.inject({
     method,
+    remoteAddress,
     url,
     headers: url.startsWith("/v1/admin/")
       ? {
@@ -1485,13 +1487,25 @@ test("suggestions consolidate voters, deliver private progress and use project-s
     assignee: null,
     requestId: winner,
   });
-  for (const column of [board.columns[1], board.columns.at(-1)]) {
+  for (const column of [
+    board.columns[1],
+    board.columns[2],
+    board.columns.at(-1),
+  ]) {
     await change({
       type: "card.move",
       id: board.cards[0].id,
       columnId: column.id,
       beforeId: null,
     });
+    if (column.title === "En revisión") {
+      const validation = await req(
+        "GET",
+        base + "/requests?development=in_review",
+        second,
+      );
+      assert.equal(validation.json()[0].id, winner);
+    }
   }
   const updates = (
     await req("GET", base + "/request-notifications", second)
@@ -1594,5 +1608,186 @@ test("suggestions consolidate voters, deliver private progress and use project-s
   assert.equal(
     (await req("GET", admin + "/board", owner)).json().cards[0].requestId,
     null,
+  );
+});
+
+test("discussion access, staff replies and comment blocks follow the project's integration source", async () => {
+  const request = (
+    method: HTTPMethods,
+    url: string,
+    access?: string,
+    payload?: object,
+  ) => req(method, url, access, payload, "192.0.2.42");
+  const project = "discussion-demo";
+  const base = "/v1/projects/" + project;
+  const admin = "/v1/admin/projects/" + project;
+  const created = await request("POST", "/v1/admin/projects", owner, {
+    key: project,
+    name: "Discussion demo",
+    origin: "https://discussion.example.org",
+  });
+  assert.equal(created.statusCode, 201);
+  const { credential } = created.json();
+  const foreignSource = token();
+  await pool.query(
+    "INSERT INTO integrations(digest,project,source) VALUES($1,$2,'other-source')",
+    [hash(foreignSource), project],
+  );
+  const signIn = async (subject: string, integrationKey = credential) =>
+    (
+      await request("POST", base + "/session", integrationKey, { subject })
+    ).json().accessToken;
+  const [author, readerToken] = await Promise.all([
+    signIn("author"),
+    signIn("reader", foreignSource),
+  ]);
+  const { id } = (
+    await request("POST", base + "/requests", author, {
+      title: "Match these words",
+      description: "Discussion example",
+      category: "bug",
+      clientId: randomUUID(),
+    })
+  ).json();
+  const query = "?q=match&category=bug&development=backlog";
+  assert.equal(
+    (await request("GET", base + "/requests" + query, readerToken)).json()
+      .length,
+    0,
+  );
+  assert.equal(
+    (
+      await request(
+        "GET",
+        base + "/requests/" + id + "/discussion",
+        readerToken,
+      )
+    ).statusCode,
+    404,
+  );
+  const moderator = { subject: "moderator" };
+  assert.equal(
+    (
+      await request(
+        "POST",
+        base + "/moderator-requests" + query,
+        credential,
+        moderator,
+      )
+    ).json()[0].id,
+    id,
+  );
+  assert.equal(
+    (
+      await request(
+        "POST",
+        base + "/moderator-requests" + query,
+        foreignSource,
+        moderator,
+      )
+    ).json().length,
+    0,
+  );
+  assert.equal(
+    (
+      await request(
+        "POST",
+        base + "/moderator-requests" + query,
+        readerToken,
+        moderator,
+      )
+    ).statusCode,
+    401,
+  );
+
+  const staffReply = { body: "Reply from the team", clientId: randomUUID() };
+  const staff = base + "/moderator-requests/" + id + "/discussion/comments";
+  assert.equal(
+    (await request("POST", staff, foreignSource, staffReply)).statusCode,
+    404,
+  );
+  assert.equal(
+    (await request("POST", staff, credential, staffReply)).statusCode,
+    204,
+  );
+  assert.equal(
+    (await request("POST", staff, credential, staffReply)).statusCode,
+    204,
+  );
+  const comments = base + "/requests/" + id + "/comments";
+  const note = { body: "Private participant comment", clientId: randomUUID() };
+  const added = await request("POST", comments, author, note);
+  assert.equal(added.statusCode, 200, added.body);
+  const privateThread = (
+    await request("GET", base + "/requests/" + id + "/discussion", author)
+  ).json();
+  assert.deepEqual(
+    privateThread.comments.map((message: { staff: boolean }) => message.staff),
+    [true, false],
+  );
+  const block = "/request-comment-blocks/" + added.json().id;
+  assert.equal(
+    (await request("PUT", base + block, author, { blocked: true })).statusCode,
+    401,
+  );
+  assert.equal(
+    (await request("PUT", base + block, foreignSource, { blocked: true }))
+      .statusCode,
+    404,
+  );
+  assert.equal(
+    (await request("PUT", base + block, credential, { blocked: true }))
+      .statusCode,
+    204,
+  );
+  assert.equal(
+    (
+      await request("POST", comments, author, {
+        ...note,
+        clientId: randomUUID(),
+      })
+    ).statusCode,
+    403,
+  );
+  assert.equal(
+    (
+      await request("GET", base + "/requests/" + id + "/discussion", author)
+    ).json().blocked,
+    true,
+  );
+  assert.equal(
+    (await request("GET", base + "/request-participation", author)).json()
+      .blocked,
+    false,
+  );
+  assert.equal(
+    (await request("PUT", admin + block, owner, { blocked: false })).statusCode,
+    204,
+  );
+  assert.equal(
+    (
+      await request("GET", base + "/requests/" + id + "/discussion", author)
+    ).json().canComment,
+    true,
+  );
+  assert.equal(
+    (
+      await request("PUT", admin + "/requests/" + id + "/moderation", owner, {
+        moderation: "approved",
+      })
+    ).statusCode,
+    204,
+  );
+  const publicThread = await request(
+    "GET",
+    base + "/requests/" + id + "/discussion",
+    readerToken,
+  );
+  assert.equal(publicThread.statusCode, 200, publicThread.body);
+  assert.deepEqual(
+    publicThread
+      .json()
+      .comments.map((message: { body: string }) => message.body),
+    [staffReply.body],
   );
 });

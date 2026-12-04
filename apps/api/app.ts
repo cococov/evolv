@@ -8,13 +8,21 @@ import * as S from "../../packages/sdk/src/contracts.ts";
 import { pool, transaction, hash, token } from "./db.ts";
 import { registerDiscord } from "./discord.ts";
 import { registerBoard } from "./board.ts";
-import { staff, admin, participant, bearer, failure } from "./access.ts";
+import {
+  staff,
+  admin,
+  participant,
+  bearer,
+  failure,
+  integrationSource,
+} from "./access.ts";
 import { registerContent } from "./content.ts";
 import { registerSettings, validOrigin } from "./settings.ts";
 import {
   registerRequestManagement,
   submissionBlocked,
 } from "./request-management.ts";
+import { registerRequestDiscussions } from "./request-discussions.ts";
 import { registerTags } from "./tags.ts";
 const projectPath = "/v1/projects/:project";
 const adminPath = "/v1/admin/projects/:project";
@@ -185,6 +193,7 @@ export async function createApi(
   registerSettings(app);
   registerTags(app);
   registerRequestManagement(app);
+  registerRequestDiscussions(app);
   app.get(
     "/v1/admin/session",
     { schema: { security: [{ admin: [] }], response: { 204: empty } } },
@@ -248,7 +257,7 @@ export async function createApi(
       const {
         rows: [p],
       } = await pool.query(
-        'SELECT true AS "requestFeatures",requests,voting,public_read AS "publicRead",feedback,comments,kanban,roadmap,board_shared AS "boardShared",anonymous_feedback AS "anonymousFeedback",submissions,locale,accent FROM projects WHERE key=$1',
+        'SELECT true AS "requestFeatures",true AS "requestBoardV2",requests,voting,public_read AS "publicRead",feedback,comments,kanban,roadmap,board_shared AS "boardShared",anonymous_feedback AS "anonymousFeedback",submissions,locale,accent FROM projects WHERE key=$1',
         [(r.params as typeof S.params.static).project],
       );
       if (!p) throw failure(404, "Project unavailable");
@@ -392,44 +401,80 @@ export async function createApi(
     },
   );
   for (const detail of [false, true]) {
-    app.get(
-      projectPath + "/requests" + (detail ? "/:id" : ""),
-      {
+    for (const moderator of [false, true]) {
+      app.route({
+        method: moderator ? "POST" : "GET",
+        url:
+          projectPath +
+          (moderator ? "/moderator-requests" : "/requests") +
+          (detail ? "/:id" : ""),
         schema: {
-          security: [{ participant: [] }, {}],
+          security: moderator
+            ? [{ integration: [] }]
+            : [{ participant: [] }, {}],
           params: detail ? S.item : S.params,
           querystring: S.searchPage,
+          ...(moderator && { body: S.exchange }),
           response: { 200: detail ? S.record : T.Array(S.record) },
         },
-      },
-      async (r) =>
-        transaction(async (c) => {
-          const { project, id } = r.params as typeof S.item.static;
-          const q = r.query as typeof S.searchPage.static;
-          const identity = await participant(c, r, project, false);
-          const { rows } = await c.query(
-            `SELECT ${listFields} FROM requests r WHERE r.project=$1 AND (moderation='approved' OR author=$2) AND ($3::uuid IS NULL OR id=$3) AND ($6::text IS NULL OR strpos(lower(title || ' ' || description),lower($6))>0) AND ($7::text IS NULL OR EXISTS(SELECT FROM unnest(r.tags) AS tag WHERE lower(btrim(tag))=lower(btrim($7)))) AND ($8::text IS NULL OR moderation=$8)
-              AND (NOT $9::boolean OR author=$2)
+        handler: async (r) =>
+          transaction(async (c) => {
+            const { project, id } = r.params as typeof S.item.static;
+            const q = r.query as typeof S.searchPage.static;
+            let source: string | null = null;
+            let identity: string | null;
+            if (moderator) {
+              const policy = await c.query(
+                "SELECT FROM projects WHERE key=$1 AND requests FOR SHARE",
+                [project],
+              );
+              if (!policy.rowCount) throw failure(403, "Requests disabled");
+              source = await integrationSource(c, r, project);
+              const { subject } = r.body as typeof S.exchange.static;
+              const {
+                rows: [viewer],
+              } = await c.query(
+                "SELECT id FROM identities WHERE (project,source,subject)=($1,$2,$3)",
+                [project, source, subject],
+              );
+              identity = viewer?.id ?? null;
+            } else {
+              identity = await participant(c, r, project, false);
+            }
+            const { rows } = await c.query(
+              `SELECT ${listFields} FROM requests r WHERE r.project=$1
+              AND (moderation='approved' OR author=$2 OR EXISTS(
+                SELECT FROM identities a WHERE (a.project,a.id)=(r.project,r.author) AND a.source=$11))
+              AND ($3::uuid IS NULL OR id=$3)
+              AND ($6::text IS NULL OR strpos(lower(title || ' ' || description),lower($6))>0)
+              AND ($7::text IS NULL OR EXISTS(SELECT FROM unnest(r.tags) tag WHERE lower(btrim(tag))=lower(btrim($7))))
+              AND ($8::text IS NULL OR moderation=$8) AND (NOT $9::boolean OR author=$2)
               AND ($10::boolean OR moderation<>'rejected')
               AND ($3::uuid IS NOT NULL OR $9::boolean OR duplicate_of IS NULL)
+              AND ($12::text IS NULL OR category=$12) AND ($13::text IS NULL OR development=$13)
               ORDER BY ${q.sort === "votes" ? "votes DESC," : ""}created DESC,id LIMIT $4 OFFSET $5`,
-            [
-              project,
-              identity,
-              id ?? null,
-              q.limit ?? 25,
-              q.offset ?? 0,
-              q.q ?? null,
-              q.tag ?? null,
-              q.moderation ?? null,
-              q.mine ?? false,
-              q.includeRejected ?? true,
-            ],
-          );
-          if (detail && !rows.length) throw failure(404, "Request unavailable");
-          return detail ? rows[0] : rows;
-        }),
-    );
+              [
+                project,
+                identity,
+                id ?? null,
+                q.limit ?? 25,
+                q.offset ?? 0,
+                q.q ?? null,
+                q.tag ?? null,
+                q.moderation ?? null,
+                q.mine ?? false,
+                q.includeRejected ?? true,
+                source,
+                q.category ?? null,
+                q.development ?? null,
+              ],
+            );
+            if (detail && !rows.length)
+              throw failure(404, "Request unavailable");
+            return detail ? rows[0] : rows;
+          }),
+      });
+    }
   }
   for (const method of ["PUT", "DELETE"] as const)
     app.route({

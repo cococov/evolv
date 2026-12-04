@@ -127,6 +127,7 @@ export const development = {
   backlog: tr("Pendiente"),
   planned: tr("Planificada"),
   in_progress: tr("En desarrollo"),
+  in_review: tr("En validación"),
   done: tr("Terminada"),
 };
 export const labels: Record<string, string> = {

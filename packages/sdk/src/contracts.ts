@@ -94,7 +94,15 @@ export const sharedBoard = T.Array(
     cards: T.Array(T.Object({ title: T.String() })),
   }),
 );
+export const requestDevelopment = T.Union([
+  T.Literal("backlog"),
+  T.Literal("planned"),
+  T.Literal("in_progress"),
+  T.Literal("in_review"),
+  T.Literal("done"),
+]);
 export const config = T.Object({
+  requestBoardV2: T.Optional(T.Boolean()),
   requestFeatures: T.Optional(T.Boolean()),
   requests: T.Boolean(),
   voting: T.Boolean(),
@@ -115,6 +123,8 @@ export const searchPage = T.Object(
     q: T.Optional(T.String({ maxLength: 120 })),
     tag: T.Optional(T.String({ maxLength: 32 })),
     moderation: T.Optional(record.properties.moderation),
+    category: T.Optional(requestCategory),
+    development: T.Optional(requestDevelopment),
     sort: T.Optional(T.Union([T.Literal("recent"), T.Literal("votes")])),
     mine: T.Optional(T.Boolean()),
     includeRejected: T.Optional(T.Boolean()),

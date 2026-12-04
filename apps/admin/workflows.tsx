@@ -484,7 +484,7 @@ export function RequestDetails({
   const [tags, setTags] = useState(row.tags);
   const [staffNotes, setStaffNotes] = useState(row.staffComments ?? []);
   const staffComment = useResource<never>(call, null);
-  const comments = useResource<Comment[]>(
+  const comments = useResource<(Comment & { blocked?: boolean })[]>(
       call,
       project.comments
         ? base + "/requests/" + row.id + "/comments?offset=" + offset
@@ -560,7 +560,10 @@ export function RequestDetails({
       </form>
       <h3>{tr("Comentarios del equipo")}</h3>
       {staffNotes.map((note) => (
-        <p key={note.id}>{note.body}</p>
+        <article className="request" key={note.id}>
+          <span className="pill">{tr("Comentarios del equipo")}</span>
+          <p>{note.body}</p>
+        </article>
       ))}
       {project.canManage && (
         <form
@@ -605,6 +608,25 @@ export function RequestDetails({
             <article key={c.id} className="request">
               <p>{c.body}</p>
               <small>{labels[c.moderation]}</small>
+              {project.canManage && (
+                <button
+                  type="button"
+                  disabled={comments.busy}
+                  onClick={() =>
+                    void comments.run(() =>
+                      call(base + "/request-comment-blocks/" + c.id, "PUT", {
+                        blocked: !c.blocked,
+                      }),
+                    )
+                  }
+                >
+                  {tr(
+                    c.blocked
+                      ? "Desbloquear comentarios del usuario"
+                      : "Bloquear comentarios del usuario",
+                  )}
+                </button>
+              )}
               {project.canModerate && c.moderation === "pending" && (
                 <footer>
                   {(["approved", "rejected"] as const).map((m) => (

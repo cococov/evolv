@@ -1,4 +1,7 @@
 const english: Record<string, string> = {
+  "Bloquear comentarios del usuario": "Block user comments",
+  "Desbloquear comentarios del usuario": "Unblock user comments",
+  "En validación": "In validation",
   Duplicada: "Duplicate",
   "Participantes bloqueados": "Blocked participants",
   "No hay participantes bloqueados.": "No participants are blocked.",

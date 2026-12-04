@@ -55,6 +55,12 @@ try {
             args,
           )
         ).rows,
+        commentsBlocked: !!(
+          await db.query(
+            "SELECT FROM request_comment_blocks WHERE (project,identity)=($1,$2)",
+            args,
+          )
+        ).rowCount,
         submissionBlocked: !!(
           await db.query(
             "SELECT FROM request_submission_blocks WHERE (project,source,subject)=($1,$2,$3)",

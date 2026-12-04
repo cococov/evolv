@@ -154,6 +154,10 @@ Cuando la configuración contiene `requestFeatures: true`, las solicitudes admit
 
 Agrupar duplicados conserva los registros originales y muestra una solicitud principal. Gana la que tiene más votos propios y, en caso de empate, la más antigua. El total del grupo cuenta una vez a cada participante. En una tarjeta vinculada, moverla a **En curso** (o **In progress**) registra el inicio y moverla a la última columna registra la finalización. Los avisos también registran las decisiones de aprobación y rechazo.
 
+Con `requestBoardV2`, `GET P/requests` también filtra por `category` y `development`; los mismos filtros se aplican al detalle. `POST P/moderator-requests` y su detalle requieren la credencial de integración y el sujeto del moderador. El consumidor autoriza previamente a su administrador. Estas rutas incluyen las solicitudes privadas de la fuente de la credencial y las aprobadas del proyecto. En Kanban, **En revisión** (o **In review**) se proyecta como `in_review`.
+
+`GET P/requests/{id}/discussion` combina comentarios de participantes y del equipo. Los moderadores del consumidor usan `POST P/moderator-requests/{id}/discussion` y publican respuestas del equipo en la ruta hermana `/discussion/comments`. Los administradores pueden cambiar un bloqueo con `PUT A/request-comment-blocks/{id}`; las integraciones tienen la ruta equivalente en `P`, limitada a autores de su fuente. El identificador corresponde a un comentario existente. El bloqueo se aplica a la identidad en todo el proyecto y conserva sus comentarios existentes.
+
 ## Probar un consumidor nuevo
 
 Demo Gamma es un sitio estático de roadmap público en `examples/demo-gamma`. En el panel crea el proyecto `gamma`, registra `http://localhost:4103` como origen y habilita **Permitir lectura sin sesión**. Crea y publica una entrada. El ejemplo solo necesita la URL pública y el identificador del proyecto.

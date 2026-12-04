@@ -4,6 +4,7 @@ import type { PoolClient } from "pg";
 import { saveUsedTags } from "./tags.ts";
 import * as S from "../../packages/sdk/src/contracts.ts";
 import { admin, projectAccess, participant, failure } from "./access.ts";
+import { commentBlocked } from "./request-discussions.ts";
 import { groupRequests } from "./request-management.ts";
 import { pool, transaction } from "./db.ts";
 const strict = { additionalProperties: false };
@@ -44,12 +45,7 @@ const metadata = T.Object(
     version: T.Integer({ minimum: 0 }),
     tags: S.tags,
     duplicateOf: maybeId,
-    development: T.Union([
-      T.Literal("backlog"),
-      T.Literal("planned"),
-      T.Literal("in_progress"),
-      T.Literal("done"),
-    ]),
+    development: S.requestDevelopment,
   },
   strict,
 );
@@ -323,8 +319,8 @@ export function registerContent(app: FastifyInstance) {
             "comments",
           );
           const parent = await db.query(
-            "SELECT FROM requests WHERE project=$1 AND id=$2 AND moderation='approved'",
-            [project, id],
+            "SELECT FROM requests WHERE project=$1 AND id=$2 AND (moderation='approved' OR author=$3) FOR SHARE",
+            [project, id, who],
           );
           if (!parent.rowCount) throw failure(404, "Solicitud no disponible.");
           if (method === "GET")
@@ -339,6 +335,8 @@ export function registerContent(app: FastifyInstance) {
                 ],
               )
             ).rows;
+          if (await commentBlocked(db, project, who))
+            throw failure(403, "Suggestion comments blocked");
           const b = r.body as typeof S.commentSubmission.static;
           const {
             rows: [row],
@@ -357,11 +355,13 @@ export function registerContent(app: FastifyInstance) {
     "/requests/:id/comments",
     "comments",
     undefined,
-    T.Array(S.commentRecord),
+    T.Array(T.Object({ ...S.commentRecord.properties, blocked: T.Boolean() })),
     async (db, p, id, _b, q) =>
       (
         await db.query(
-          "SELECT id,body,moderation,created FROM request_comments WHERE project=$1 AND request_id=$2 ORDER BY created,id LIMIT $3 OFFSET $4",
+          `SELECT c.id,c.body,c.moderation,c.created,b.identity IS NOT NULL AS blocked
+             FROM request_comments c LEFT JOIN request_comment_blocks b ON (b.project,b.identity)=(c.project,c.author)
+             WHERE (c.project,c.request_id)=($1,$2) ORDER BY c.created,c.id LIMIT $3 OFFSET $4`,
           [p, id, ...pageArgs(q)],
         )
       ).rows,
