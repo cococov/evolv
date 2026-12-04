@@ -110,3 +110,18 @@ export async function participant(
   }
   return s.identity as string;
 }
+
+export async function integrationSource(
+  db: PoolClient,
+  r: FastifyRequest,
+  project: string,
+) {
+  const {
+    rows: [binding],
+  } = await db.query<{ source: string }>(
+    "SELECT source FROM integrations WHERE (project,digest)=($1,$2) AND NOT revoked FOR SHARE",
+    [project, bearer(r)],
+  );
+  if (!binding) throw failure(401, "Invalid integration");
+  return binding.source;
+}

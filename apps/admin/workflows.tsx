@@ -257,7 +257,13 @@ function useChoices({ call, project }: Context, withCards: boolean) {
     ])
       .then(([requests, cards]) => {
         if (active) {
-          setRequests(requests.filter((r) => r.moderation === "approved"));
+          setRequests(
+            withCards
+              ? requests.filter(
+                  (r) => r.moderation === "approved" && !r.duplicateOf,
+                )
+              : requests,
+          );
           setCards(cards);
           setReady(true);
         }
@@ -476,7 +482,9 @@ export function RequestDetails({
   const base = "/projects/" + project.key;
   const [offset, page] = useState(0);
   const [tags, setTags] = useState(row.tags);
-  const comments = useResource<Comment[]>(
+  const [staffNotes, setStaffNotes] = useState(row.staffComments ?? []);
+  const staffComment = useResource<never>(call, null);
+  const comments = useResource<(Comment & { blocked?: boolean })[]>(
       call,
       project.comments
         ? base + "/requests/" + row.id + "/comments?offset=" + offset
@@ -486,8 +494,8 @@ export function RequestDetails({
   return (
     <Modal
       title={row.title}
-      error={comments.error || choices.error}
-      busy={comments.busy}
+      error={staffComment.error || comments.error || choices.error}
+      busy={comments.busy || staffComment.busy}
       close={close}
     >
       <p>{row.description}</p>
@@ -539,7 +547,7 @@ export function RequestDetails({
             >
               <option value="">{tr("Ninguna")}</option>
               {choices.requests
-                .filter((c) => c.id !== row.id && !c.duplicateOf)
+                .filter((c) => c.id !== row.id)
                 .map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.title}
@@ -550,6 +558,48 @@ export function RequestDetails({
           {project.canModerate && <button>{tr("Guardar cambios")}</button>}
         </fieldset>
       </form>
+      <h3>{tr("Comentarios del equipo")}</h3>
+      {staffNotes.map((note) => (
+        <article className="request" key={note.id}>
+          <span className="pill">{tr("Comentarios del equipo")}</span>
+          <p>{note.body}</p>
+        </article>
+      ))}
+      {project.canManage && (
+        <form
+          onSubmit={async (e) => {
+            const form = e.currentTarget;
+            const { body } = formData(e);
+            if (
+              await staffComment.run(() =>
+                call(base + "/requests/" + row.id + "/staff-comments", "POST", {
+                  body,
+                }),
+              )
+            ) {
+              setStaffNotes((notes) => [
+                ...notes,
+                { id: crypto.randomUUID(), body },
+              ]);
+              form.reset();
+              saved();
+            }
+          }}
+        >
+          <label>
+            {tr("Comentario visible para participantes")}
+            <textarea
+              name="body"
+              required
+              maxLength={1500}
+              disabled={staffComment.busy}
+            />
+          </label>
+          <button disabled={staffComment.busy}>
+            {tr("Publicar comentario")}
+          </button>
+        </form>
+      )}
       {project.comments && (
         <>
           <h3>{tr("Comentarios")}</h3>
@@ -558,6 +608,25 @@ export function RequestDetails({
             <article key={c.id} className="request">
               <p>{c.body}</p>
               <small>{labels[c.moderation]}</small>
+              {project.canManage && (
+                <button
+                  type="button"
+                  disabled={comments.busy}
+                  onClick={() =>
+                    void comments.run(() =>
+                      call(base + "/request-comment-blocks/" + c.id, "PUT", {
+                        blocked: !c.blocked,
+                      }),
+                    )
+                  }
+                >
+                  {tr(
+                    c.blocked
+                      ? "Desbloquear comentarios del usuario"
+                      : "Bloquear comentarios del usuario",
+                  )}
+                </button>
+              )}
               {project.canModerate && c.moderation === "pending" && (
                 <footer>
                   {(["approved", "rejected"] as const).map((m) => (

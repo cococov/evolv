@@ -133,7 +133,12 @@ Consulta los cuerpos, respuestas y errores en `/openapi.json`. En la tabla, **P*
 | Enviar feedback | `POST P/feedback` | Participante, o visitante si se habilita feedback anónimo. El contenido entra en la bandeja privada. |
 | Revisar o convertir | `GET A/feedback`, `PUT A/feedback/{id}/state`, `POST A/feedback/{id}/convert` | El lector consulta. El equipo editor elige el texto público de cada conversión. |
 | Consultar y comentar | `GET`, `POST P/requests/{id}/comments` | Solicitud aprobada. Para escribir se requiere una sesión de participante. |
-| Gestionar solicitud y comentarios | `PUT A/requests/{id}/details`, `GET A/requests/{id}/comments`, `PUT A/comments/{id}/moderation` | Etiquetas, desarrollo, duplicado y moderación del comentario. Los votos permanecen asociados a su solicitud original. |
+| Gestionar solicitud y comentarios | `PUT A/requests/{id}/details`, `GET A/requests/{id}/comments`, `PUT A/comments/{id}/moderation` | Etiquetas, desarrollo, agrupación de duplicados y moderación del comentario. |
+| Cambiar moderación | `PUT A/requests/{id}/moderation` | El equipo editor puede aprobar, rechazar o devolver a revisión en cualquier momento. |
+| Responder o eliminar | `POST A/requests/{id}/staff-comments`, `DELETE A/requests/{id}` | Solo administradores. Las respuestas son visibles para quien puede acceder a la solicitud. Eliminar conserva las tarjetas de trabajo y desasocia la solicitud. |
+| Bloquear envíos | `GET A/request-submission-blocks`, `PUT A/request-submission-blocks/{id}` | Solo administradores. El bloqueo se aplica al sujeto de esa fuente y ese proyecto. |
+| Gestionar bloqueos desde la integración | `POST`, `PUT P/request-submission-blocks` | La credencial de integración solo puede consultar o modificar bloqueos de su propia fuente. El consumidor debe autorizar a su administrador antes de hacerlo. |
+| Consultar y leer avisos | `GET P/request-notifications`, `PUT P/request-notifications/read` | La sesión de participante solo accede a su bandeja. |
 | Operar el tablero | `GET A/board`, `POST A/board/changes` | Instantánea interna. Cada cambio incluye la `version` leída. Un conflicto devuelve 409. `beforeId: null` mueve al final. |
 | Consultar el tablero compartido | `GET P/board` | Requiere Kanban y tablero compartido habilitados. Devuelve columnas y el `publicTitle` que el equipo eligió para cada tarjeta visible. |
 | Editar y publicar roadmap | `GET`, `POST A/roadmap`, `PUT A/roadmap/{id}`, `PUT A/roadmap/{id}/publication` | Crear guarda un borrador. Editar, publicar o retirar requiere la versión vigente. |
@@ -144,6 +149,14 @@ Consulta los cuerpos, respuestas y errores en `/openapi.json`. En la tabla, **P*
 La configuración inicial exige sesión para participar y leer, revisión de solicitudes y comentarios, y hasta 60 escrituras por identidad y minuto. Los proyectos pueden abrir la lectura, aceptar feedback anónimo, restringir nuevas solicitudes o cambiar la moderación de nuevos envíos. El servidor acepta entre 1 y 120 escrituras por minuto según el proyecto. El feedback también tiene un límite de 30 envíos por IP y minuto. Desactivar un módulo conserva sus registros. Votos y comentarios dependen de solicitudes. Roadmap puede funcionar sin compartir el tablero. Compartir columnas habilita su lectura por la audiencia del proyecto, y una tarjeta necesita un título público escrito explícitamente.
 
 La edición de etiquetas, desarrollo y duplicado usa la `version` de la solicitud administrativa. La revisión de feedback usa la versión de su fila. Para crear un borrador de roadmap se puede enviar un `clientId` estable. Repetirlo con los mismos datos recupera el borrador existente.
+
+Cuando la configuración contiene `requestFeatures: true`, las solicitudes admiten `category` (un identificador que define el consumidor). El listado acepta `mine=true` e `includeRejected=false`. Los campos `category` y `staffComments` se devuelven junto a los datos de la solicitud.
+
+Agrupar duplicados conserva los registros originales y muestra una solicitud principal. Gana la que tiene más votos propios y, en caso de empate, la más antigua. El total del grupo cuenta una vez a cada participante. En una tarjeta vinculada, moverla a **En curso** (o **In progress**) registra el inicio y moverla a la última columna registra la finalización. Los avisos también registran las decisiones de aprobación y rechazo.
+
+Con `requestBoardV2`, `GET P/requests` también filtra por `category` y `development`; los mismos filtros se aplican al detalle. `POST P/moderator-requests` y su detalle requieren la credencial de integración y el sujeto del moderador. El consumidor autoriza previamente a su administrador. Estas rutas incluyen las solicitudes privadas de la fuente de la credencial y las aprobadas del proyecto. En Kanban, **En revisión** (o **In review**) se proyecta como `in_review`.
+
+`GET P/requests/{id}/discussion` combina comentarios de participantes y del equipo. Los moderadores del consumidor usan `POST P/moderator-requests/{id}/discussion` y publican respuestas del equipo en la ruta hermana `/discussion/comments`. Los administradores pueden cambiar un bloqueo con `PUT A/request-comment-blocks/{id}`; las integraciones tienen la ruta equivalente en `P`, limitada a autores de su fuente. El identificador corresponde a un comentario existente. El bloqueo se aplica a la identidad en todo el proyecto y conserva sus comentarios existentes.
 
 ## Probar un consumidor nuevo
 

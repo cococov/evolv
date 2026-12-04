@@ -8,17 +8,33 @@ import * as S from "../../packages/sdk/src/contracts.ts";
 import { pool, transaction, hash, token } from "./db.ts";
 import { registerDiscord } from "./discord.ts";
 import { registerBoard } from "./board.ts";
-import { staff, admin, participant, bearer, failure } from "./access.ts";
+import {
+  staff,
+  admin,
+  participant,
+  bearer,
+  failure,
+  integrationSource,
+} from "./access.ts";
 import { registerContent } from "./content.ts";
 import { registerSettings, validOrigin } from "./settings.ts";
+import {
+  registerRequestManagement,
+  submissionBlocked,
+} from "./request-management.ts";
+import { registerRequestDiscussions } from "./request-discussions.ts";
 import { registerTags } from "./tags.ts";
 const projectPath = "/v1/projects/:project";
 const adminPath = "/v1/admin/projects/:project";
 const empty = T.Null();
-const listFields = `r.id,r.project,r.title,r.description,r.moderation,r.development,r.tags,r.duplicate_of AS "duplicateOf",r.created,
+const listFields = `r.id,r.project,r.title,r.description,r.moderation,r.development,r.tags,r.duplicate_of AS "duplicateOf",r.created,r.category,
+ coalesce((SELECT json_agg(json_build_object('id',c.id,'body',c.body) ORDER BY c.created,c.id)
+   FROM request_staff_comments c WHERE (c.project,c.request_id)=(r.project,r.id)), '[]') AS "staffComments",
  EXISTS(SELECT FROM roadmap_entries e JOIN projects p ON p.key=e.project WHERE p.roadmap AND e.published AND (e.project,e.request_id)=(r.project,r.id)) AS "onRoadmap",
- (SELECT count(*)::int FROM votes v WHERE (v.project,v.request)=(r.project,r.id)) AS votes,
- EXISTS(SELECT FROM votes v WHERE (v.project,v.request)=(r.project,r.id) AND v.identity=$2) AS voted`;
+ (SELECT count(DISTINCT v.identity)::int FROM votes v JOIN requests member ON (member.project,member.id)=(v.project,v.request)
+   WHERE member.project=r.project AND coalesce(member.duplicate_of,member.id)=coalesce(r.duplicate_of,r.id)) AS votes,
+ EXISTS(SELECT FROM votes v JOIN requests member ON (member.project,member.id)=(v.project,v.request)
+   WHERE member.project=r.project AND coalesce(member.duplicate_of,member.id)=coalesce(r.duplicate_of,r.id) AND v.identity=$2) AS voted`;
 export async function createApi(
   behindProxy = false,
   discordFetch: typeof fetch = fetch,
@@ -176,6 +192,8 @@ export async function createApi(
   registerContent(app);
   registerSettings(app);
   registerTags(app);
+  registerRequestManagement(app);
+  registerRequestDiscussions(app);
   app.get(
     "/v1/admin/session",
     { schema: { security: [{ admin: [] }], response: { 204: empty } } },
@@ -239,7 +257,7 @@ export async function createApi(
       const {
         rows: [p],
       } = await pool.query(
-        'SELECT requests,voting,public_read AS "publicRead",feedback,comments,kanban,roadmap,board_shared AS "boardShared",anonymous_feedback AS "anonymousFeedback",submissions,locale,accent FROM projects WHERE key=$1',
+        'SELECT true AS "requestFeatures",true AS "requestBoardV2",requests,voting,public_read AS "publicRead",feedback,comments,kanban,roadmap,board_shared AS "boardShared",anonymous_feedback AS "anonymousFeedback",submissions,locale,accent FROM projects WHERE key=$1',
         [(r.params as typeof S.params.static).project],
       );
       if (!p) throw failure(404, "Project unavailable");
@@ -355,14 +373,27 @@ export async function createApi(
       const b = r.body as typeof S.submission.static;
       const result = await transaction(async (c) => {
         const identity = await participant(c, r, project, true);
+        if (await submissionBlocked(c, project, identity))
+          throw failure(403, "Suggestion submissions blocked");
         const {
           rows: [row],
         } = await c.query(
-          `INSERT INTO requests(project,author,client_id,title,description,moderation) SELECT key,$2,$3,$4,$5,CASE WHEN review_requests THEN 'pending' ELSE 'approved' END FROM projects WHERE key=$1
- ON CONFLICT(project,author,client_id) DO UPDATE SET client_id=excluded.client_id RETURNING id,title,description`,
-          [project, identity, b.clientId, b.title, b.description],
+          `INSERT INTO requests(project,author,client_id,title,description,moderation,category) SELECT key,$2,$3,$4,$5,CASE WHEN review_requests THEN 'pending' ELSE 'approved' END,$6 FROM projects WHERE key=$1
+ ON CONFLICT(project,author,client_id) DO UPDATE SET client_id=excluded.client_id RETURNING id,title,description,category`,
+          [
+            project,
+            identity,
+            b.clientId,
+            b.title,
+            b.description,
+            b.category ?? null,
+          ],
         );
-        if (row.title !== b.title || row.description !== b.description)
+        if (
+          row.title !== b.title ||
+          row.description !== b.description ||
+          row.category !== (b.category ?? null)
+        )
           throw failure(409, "Submission key reused");
         return { id: row.id };
       });
@@ -370,38 +401,80 @@ export async function createApi(
     },
   );
   for (const detail of [false, true]) {
-    app.get(
-      projectPath + "/requests" + (detail ? "/:id" : ""),
-      {
+    for (const moderator of [false, true]) {
+      app.route({
+        method: moderator ? "POST" : "GET",
+        url:
+          projectPath +
+          (moderator ? "/moderator-requests" : "/requests") +
+          (detail ? "/:id" : ""),
         schema: {
-          security: [{ participant: [] }, {}],
+          security: moderator
+            ? [{ integration: [] }]
+            : [{ participant: [] }, {}],
           params: detail ? S.item : S.params,
           querystring: S.searchPage,
+          ...(moderator && { body: S.exchange }),
           response: { 200: detail ? S.record : T.Array(S.record) },
         },
-      },
-      async (r) =>
-        transaction(async (c) => {
-          const { project, id } = r.params as typeof S.item.static;
-          const q = r.query as typeof S.searchPage.static;
-          const identity = await participant(c, r, project, false);
-          const { rows } = await c.query(
-            `SELECT ${listFields} FROM requests r WHERE r.project=$1 AND (moderation='approved' OR author=$2) AND ($3::uuid IS NULL OR id=$3) AND ($6::text IS NULL OR strpos(lower(title || ' ' || description),lower($6))>0) AND ($7::text IS NULL OR EXISTS(SELECT FROM unnest(r.tags) AS tag WHERE lower(btrim(tag))=lower(btrim($7)))) AND ($8::text IS NULL OR moderation=$8) ORDER BY ${q.sort === "votes" ? "votes DESC," : ""}created DESC,id LIMIT $4 OFFSET $5`,
-            [
-              project,
-              identity,
-              id ?? null,
-              q.limit ?? 25,
-              q.offset ?? 0,
-              q.q ?? null,
-              q.tag ?? null,
-              q.moderation ?? null,
-            ],
-          );
-          if (detail && !rows.length) throw failure(404, "Request unavailable");
-          return detail ? rows[0] : rows;
-        }),
-    );
+        handler: async (r) =>
+          transaction(async (c) => {
+            const { project, id } = r.params as typeof S.item.static;
+            const q = r.query as typeof S.searchPage.static;
+            let source: string | null = null;
+            let identity: string | null;
+            if (moderator) {
+              const policy = await c.query(
+                "SELECT FROM projects WHERE key=$1 AND requests FOR SHARE",
+                [project],
+              );
+              if (!policy.rowCount) throw failure(403, "Requests disabled");
+              source = await integrationSource(c, r, project);
+              const { subject } = r.body as typeof S.exchange.static;
+              const {
+                rows: [viewer],
+              } = await c.query(
+                "SELECT id FROM identities WHERE (project,source,subject)=($1,$2,$3)",
+                [project, source, subject],
+              );
+              identity = viewer?.id ?? null;
+            } else {
+              identity = await participant(c, r, project, false);
+            }
+            const { rows } = await c.query(
+              `SELECT ${listFields} FROM requests r WHERE r.project=$1
+              AND (moderation='approved' OR author=$2 OR EXISTS(
+                SELECT FROM identities a WHERE (a.project,a.id)=(r.project,r.author) AND a.source=$11))
+              AND ($3::uuid IS NULL OR id=$3)
+              AND ($6::text IS NULL OR strpos(lower(title || ' ' || description),lower($6))>0)
+              AND ($7::text IS NULL OR EXISTS(SELECT FROM unnest(r.tags) tag WHERE lower(btrim(tag))=lower(btrim($7))))
+              AND ($8::text IS NULL OR moderation=$8) AND (NOT $9::boolean OR author=$2)
+              AND ($10::boolean OR moderation<>'rejected')
+              AND ($3::uuid IS NOT NULL OR $9::boolean OR duplicate_of IS NULL)
+              AND ($12::text IS NULL OR category=$12) AND ($13::text IS NULL OR development=$13)
+              ORDER BY ${q.sort === "votes" ? "votes DESC," : ""}created DESC,id LIMIT $4 OFFSET $5`,
+              [
+                project,
+                identity,
+                id ?? null,
+                q.limit ?? 25,
+                q.offset ?? 0,
+                q.q ?? null,
+                q.tag ?? null,
+                q.moderation ?? null,
+                q.mine ?? false,
+                q.includeRejected ?? true,
+                source,
+                q.category ?? null,
+                q.development ?? null,
+              ],
+            );
+            if (detail && !rows.length)
+              throw failure(404, "Request unavailable");
+            return detail ? rows[0] : rows;
+          }),
+      });
+    }
   }
   for (const method of ["PUT", "DELETE"] as const)
     app.route({
@@ -413,16 +486,21 @@ export async function createApi(
         const { project, id } = r.params as typeof S.item.static;
         await transaction(async (c) => {
           const identity = await participant(c, r, project, true, "voting");
-          const { rowCount } = await c.query(
-            "SELECT FROM requests WHERE project=$1 AND id=$2 AND moderation='approved' FOR SHARE",
+          const {
+            rows: [root],
+          } = await c.query(
+            `SELECT root.id FROM requests r JOIN requests root ON (root.project,root.id)=(r.project,coalesce(r.duplicate_of,r.id))
+              WHERE r.project=$1 AND r.id=$2 AND r.moderation='approved'
+                AND root.moderation='approved' FOR SHARE OF r,root`,
             [project, id],
           );
-          if (!rowCount) throw failure(404, "Request unavailable");
+          if (!root) throw failure(404, "Request unavailable");
           await c.query(
             method === "PUT"
               ? "INSERT INTO votes VALUES($1,$2,$3) ON CONFLICT DO NOTHING"
-              : "DELETE FROM votes WHERE project=$1 AND request=$2 AND identity=$3",
-            [project, id, identity],
+              : `DELETE FROM votes v USING requests r WHERE (r.project,r.id)=(v.project,v.request)
+                AND v.project=$1 AND coalesce(r.duplicate_of,r.id)=$2 AND v.identity=$3`,
+            [project, root.id, identity],
           );
         });
         return reply.code(204).send();
@@ -437,7 +515,12 @@ export async function createApi(
         querystring: S.searchPage,
         response: {
           200: T.Array(
-            T.Object({ ...S.record.properties, version: T.Integer() }),
+            T.Object({
+              ...S.record.properties,
+              version: T.Integer(),
+              author: T.Union([S.uuid, T.Null()]),
+              authorBlocked: T.Boolean(),
+            }),
           ),
         },
       },
@@ -448,7 +531,9 @@ export async function createApi(
       const q = r.query as typeof S.searchPage.static;
       return (
         await pool.query(
-          `SELECT ${listFields},r.metadata_version AS version FROM requests r WHERE project=$1 AND ($5::text IS NULL OR strpos(lower(title||' '||description),lower($5))>0) AND ($6::text IS NULL OR EXISTS(SELECT FROM unnest(r.tags) AS tag WHERE lower(btrim(tag))=lower(btrim($6)))) AND ($7::text IS NULL OR moderation=$7) ORDER BY ${q.sort === "votes" ? "votes DESC," : ""}created DESC,id LIMIT $3 OFFSET $4`,
+          `SELECT ${listFields},r.metadata_version AS version,r.author,
+            EXISTS(SELECT FROM identities i JOIN request_submission_blocks b USING(project,source,subject)
+              WHERE (i.project,i.id)=(r.project,r.author)) AS "authorBlocked" FROM requests r WHERE project=$1 AND ($5::text IS NULL OR strpos(lower(title||' '||description),lower($5))>0) AND ($6::text IS NULL OR EXISTS(SELECT FROM unnest(r.tags) AS tag WHERE lower(btrim(tag))=lower(btrim($6)))) AND ($7::text IS NULL OR moderation=$7) ORDER BY ${q.sort === "votes" ? "votes DESC," : ""}created DESC,id LIMIT $3 OFFSET $4`,
           [
             project,
             null,
@@ -468,13 +553,16 @@ export async function createApi(
       schema: {
         security: [{ admin: [] }],
         params: S.item,
-        body: S.decision,
+        body: T.Object(
+          { moderation: S.record.properties.moderation },
+          { additionalProperties: false },
+        ),
         response: { 204: empty },
       },
     },
     async (r, reply) => {
       const { project, id } = r.params as typeof S.item.static;
-      const { moderation } = r.body as typeof S.decision.static;
+      const { moderation } = r.body as Pick<S.Suggestion, "moderation">;
       await transaction(async (c) => {
         const a = await staff(r, project, c);
         const {
@@ -485,8 +573,6 @@ export async function createApi(
         );
         if (!row) throw failure(404, "Request unavailable");
         if (row.moderation === moderation) return;
-        if (row.moderation !== "pending")
-          throw failure(409, "Already moderated");
         await c.query(
           "UPDATE requests SET moderation=$3 WHERE project=$1 AND id=$2",
           [project, id, moderation],

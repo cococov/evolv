@@ -1294,3 +1294,28 @@ dialog textarea {
 .settings-form input[type="checkbox"] {
   width: auto;
 }
+
+.request .request-actions,
+.request-actions > div,
+.request-block-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .65rem;
+}
+.request .request-actions {
+  justify-content: space-between;
+  margin-top: 1rem;
+}
+.request-moderation {
+  margin-inline-start: auto;
+}
+.request-admin-actions {
+  margin-top: .8rem;
+}
+.request-admin-actions button {
+  margin: .55rem .55rem 0 0;
+}
+.request-block-row {
+  margin-block: .6rem;
+}
