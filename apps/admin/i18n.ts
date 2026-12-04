@@ -1,4 +1,17 @@
 const english: Record<string, string> = {
+  Duplicada: "Duplicate",
+  "Participantes bloqueados": "Blocked participants",
+  "No hay participantes bloqueados.": "No participants are blocked.",
+  "Bloquear envíos": "Block submissions",
+  "Desbloquear envíos": "Unblock submissions",
+  "Volver a revisión": "Return to review",
+  "Más acciones": "More actions",
+  "Eliminar solicitud": "Delete request",
+  "¿Eliminar esta solicitud y sus votos y comentarios?":
+    "Delete this request and its votes and comments?",
+  "Comentarios del equipo": "Team comments",
+  "Comentario visible para participantes": "Comment visible to participants",
+  "Publicar comentario": "Post comment",
   Tema: "Theme",
   Sistema: "System",
   Claro: "Light",

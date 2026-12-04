@@ -3,6 +3,8 @@ import React, { useEffect, useState } from "react";
 import type { Call } from "./board.tsx";
 export type AdminSuggestion = import("@evolv/sdk").Suggestion & {
   version: number;
+  author: string | null;
+  authorBlocked: boolean;
 };
 export type Project = {
   key: string;

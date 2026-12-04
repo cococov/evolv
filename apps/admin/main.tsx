@@ -5,7 +5,13 @@ import type { AdminSuggestion as Suggestion } from "./resources.tsx";
 import { Kanban, type Call } from "./board.tsx";
 import { Brand, Icon } from "./icons.tsx";
 import type { Source } from "./dialogs.tsx";
-import { type Project, formData, useResource, Notice } from "./resources.tsx";
+import {
+  type Project,
+  formData,
+  useResource,
+  Notice,
+  Pager,
+} from "./resources.tsx";
 import type { ProjectTag } from "../api/tags.ts";
 import { TagBadges } from "./tags.tsx";
 import { Feedback, Overview, Roadmap, RequestDetails } from "./workflows.tsx";
@@ -59,11 +65,22 @@ function Requests({
       active = false;
     };
   }, [call, path, project.requests, offset, tick, filters]);
-  async function moderate(id: string, moderation: "approved" | "rejected") {
+  const [blocksOpen, setBlocksOpen] = useState(false);
+  const [blockOffset, setBlockOffset] = useState(0);
+  const blocksPath = "/projects/" + project.key + "/request-submission-blocks";
+  const blocks = useResource<{ id: string }[]>(
+    call,
+    project.canManage && blocksOpen
+      ? blocksPath + "?offset=" + blockOffset
+      : null,
+  );
+
+  async function change(work: () => Promise<unknown>) {
     setBusy(true);
     setError("");
     try {
-      await call(path + "/" + id + "/moderation", "PUT", { moderation });
+      await work();
+      blocks.reload();
       reload((n) => n + 1);
     } catch (e) {
       setError(
@@ -73,6 +90,12 @@ function Requests({
       setBusy(false);
     }
   }
+  function moderate(id: string, moderation: Suggestion["moderation"]) {
+    return change(() =>
+      call(path + "/" + id + "/moderation", "PUT", { moderation }),
+    );
+  }
+
   return (
     <>
       <div className="page-heading">
@@ -98,6 +121,35 @@ function Requests({
       ) : (
         <div className="requests">
           {tags.error && <Notice {...tags} />}
+          {project.canManage && (
+            <details onToggle={(e) => setBlocksOpen(e.currentTarget.open)}>
+              <summary>{tr("Participantes bloqueados")}</summary>
+              <Notice {...blocks} />
+              {blocks.data?.length === 0 && (
+                <p>{tr("No hay participantes bloqueados.")}</p>
+              )}
+              {blocks.data?.map(({ id }) => (
+                <div className="request-block-row" key={id}>
+                  <code>{id}</code>
+                  <button
+                    disabled={busy}
+                    onClick={() =>
+                      void change(() =>
+                        call(blocksPath + "/" + id, "PUT", { blocked: false }),
+                      )
+                    }
+                  >
+                    {tr("Desbloquear envíos")}
+                  </button>
+                </div>
+              ))}
+              <Pager
+                offset={blockOffset}
+                count={blocks.data?.length ?? 0}
+                setOffset={setBlockOffset}
+              />
+            </details>
+          )}
           <form
             className="inline-form"
             onSubmit={(e) => {
@@ -161,6 +213,9 @@ function Requests({
                 <article key={r.id} className="request">
                   <div className="request-meta">
                     <span className="pill">{states[r.moderation]}</span>
+                    {r.duplicateOf && (
+                      <span className="pill">{tr("Duplicada")}</span>
+                    )}
                     <small>
                       {r.votes} {r.votes === 1 ? tr("voto") : tr("votos")}
                     </small>
@@ -168,31 +223,84 @@ function Requests({
                   <h2>{r.title}</h2>
                   <p>{r.description}</p>
                   <TagBadges names={r.tags} catalog={tags.data ?? []} />
-                  <button onClick={() => setDetail(r)}>
-                    {tr("Ver detalle")}
-                  </button>
-                  {project.canModerate && r.moderation === "pending" && (
-                    <footer>
-                      {(["approved", "rejected"] as const).map((m) => (
-                        <button
-                          className={m === "approved" ? "primary" : ""}
-                          key={m}
-                          disabled={busy}
-                          onClick={() => moderate(r.id, m)}
-                        >
-                          {m === "approved" ? tr("Aprobar") : tr("Rechazar")}
-                        </button>
-                      ))}
-                    </footer>
-                  )}
-                  {project.canModerate &&
-                    project.kanban &&
-                    r.moderation === "approved" && (
-                      <button onClick={() => onBoard(r)}>
-                        <Icon name="board" size={16} />
-                        {tr("Llevar al tablero")}
+                  {r.category && <small className="pill">{r.category}</small>}
+                  <footer className="request-actions">
+                    <div>
+                      <button onClick={() => setDetail(r)}>
+                        {tr("Ver detalle")}
                       </button>
+                      {project.canModerate &&
+                        project.kanban &&
+                        r.moderation === "approved" &&
+                        !r.duplicateOf && (
+                          <button onClick={() => onBoard(r)}>
+                            <Icon name="board" size={16} />
+                            {tr("Llevar al tablero")}
+                          </button>
+                        )}
+                    </div>
+                    {project.canModerate && (
+                      <div className="request-moderation">
+                        {(["pending", "approved", "rejected"] as const)
+                          .filter((m) => m !== r.moderation)
+                          .map((m) => (
+                            <button
+                              className={m === "approved" ? "primary" : ""}
+                              key={m}
+                              disabled={busy}
+                              onClick={() => void moderate(r.id, m)}
+                            >
+                              {m === "approved"
+                                ? tr("Aprobar")
+                                : m === "rejected"
+                                  ? tr("Rechazar")
+                                  : tr("Volver a revisión")}
+                            </button>
+                          ))}
+                      </div>
                     )}
+                  </footer>
+                  {project.canManage && (
+                    <details className="request-admin-actions">
+                      <summary>{tr("Más acciones")}</summary>
+                      {r.author && (
+                        <button
+                          disabled={busy}
+                          onClick={() =>
+                            void change(() =>
+                              call(blocksPath + "/" + r.author, "PUT", {
+                                blocked: !r.authorBlocked,
+                              }),
+                            )
+                          }
+                        >
+                          {tr(
+                            r.authorBlocked
+                              ? "Desbloquear envíos"
+                              : "Bloquear envíos",
+                          )}
+                        </button>
+                      )}
+                      <button
+                        disabled={busy}
+                        onClick={() => {
+                          if (
+                            window.confirm(
+                              tr(
+                                "¿Eliminar esta solicitud y sus votos y comentarios?",
+                              ),
+                            )
+                          ) {
+                            void change(() =>
+                              call(path + "/" + r.id, "DELETE"),
+                            );
+                          }
+                        }}
+                      >
+                        {tr("Eliminar solicitud")}
+                      </button>
+                    </details>
+                  )}
                 </article>
               ))}
               {(offset > 0 || rows.length === 25) && (

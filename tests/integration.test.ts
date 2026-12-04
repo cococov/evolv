@@ -136,8 +136,25 @@ before(async () => {
           VALUES ('legacy',gen_random_uuid(),'Solicitud previa','Etiquetas anteriores',ARRAY['Solicitud']);
       `);
     }
+    if (file === "009.sql") {
+      await pool.query(`
+        INSERT INTO identities(project,source,subject) VALUES ('legacy','demo','legacy-voter');
+        INSERT INTO requests(project,client_id,title,description,moderation,duplicate_of)
+          SELECT project,gen_random_uuid(),'Duplicado previo','Ya tiene un voto','approved',id FROM requests
+          WHERE project='legacy' AND title='Solicitud previa';
+        INSERT INTO votes(project,request,identity)
+          SELECT r.project,r.id,i.id FROM requests r JOIN identities i USING(project)
+          WHERE r.project='legacy' AND r.title='Duplicado previo';
+      `);
+    }
     await pool.query(await readFile("db/" + file, "utf8"));
   }
+  const migratedRequests = await pool.query(
+    "SELECT title,r.duplicate_of FROM requests r WHERE project='legacy' ORDER BY title",
+  );
+  assert.equal(migratedRequests.rows[0].title, "Duplicado previo");
+  assert.equal(migratedRequests.rows[0].duplicate_of, null);
+  assert.ok(migratedRequests.rows[1].duplicate_of);
   assert.equal(
     (await pool.query("SELECT count(*)::int AS total FROM admin_sessions"))
       .rows[0].total,
@@ -232,7 +249,19 @@ test("Two isolated projects: submission, private review, moderation and concurre
     );
     assert.equal(
       (await req("PUT", mod, owner, { moderation: "rejected" })).statusCode,
-      409,
+      204,
+    );
+    assert.equal(
+      (await req("GET", base + "/" + id, who)).json().moderation,
+      "rejected",
+    );
+    assert.equal(
+      (await req("PUT", mod, owner, { moderation: "pending" })).statusCode,
+      204,
+    );
+    assert.equal(
+      (await req("PUT", mod, owner, { moderation: "approved" })).statusCode,
+      204,
     );
     const votes = await Promise.all(
       Array.from({ length: 12 }, (_, i) =>
@@ -1219,15 +1248,7 @@ test("Participation policies, duplicate links and retry keys stay scoped to the 
     ).statusCode,
     409,
   );
-  assert.equal(
-    (
-      await req("PUT", a + "/requests/" + primary + "/details", owner, {
-        ...details,
-        duplicateOf: dupe,
-      })
-    ).statusCode,
-    400,
-  );
+  assert.equal((await req("GET", b + "/requests")).json().length, 1);
   assert.equal(
     (await req("GET", b + "/requests/" + dupe)).json().duplicateOf,
     primary,
@@ -1302,5 +1323,276 @@ test("Hosted modules follow the project origin policy and ship without a session
   assert.equal(
     (await app.inject({ url: base + "settings.js" })).statusCode,
     404,
+  );
+});
+
+test("suggestions consolidate voters, deliver private progress and use project-scoped submission blocks", async () => {
+  const project = "suggestion-demo";
+  const base = "/v1/projects/" + project;
+  const admin = "/v1/admin/projects/" + project;
+  const projectResponse = await req("POST", "/v1/admin/projects", owner, {
+    key: project,
+    name: "Demo suggestions",
+    origin: "https://suggestions.example.org",
+  });
+  assert.equal(projectResponse.statusCode, 201);
+  const { credential } = projectResponse.json();
+  const signIn = async (subject: string) =>
+    (await req("POST", base + "/session", credential, { subject })).json()
+      .accessToken;
+  const [author, second, voter] = await Promise.all([
+    signIn("author"),
+    signIn("second"),
+    signIn("voter"),
+  ]);
+  const payload = (title: string, category = "bug") => ({
+    title,
+    category,
+    description: "Fictional request",
+    clientId: randomUUID(),
+  });
+  const add = async (actor: string, title: string) => {
+    const response = await req(
+      "POST",
+      base + "/requests",
+      actor,
+      payload(title),
+    );
+    assert.equal(response.statusCode, 201, response.body);
+    return response.json().id as string;
+  };
+  const old = await add(author, "Older");
+  const winner = await add(second, "Most votes");
+  const moderate = (id: string, moderation: string) =>
+    req("PUT", admin + "/requests/" + id + "/moderation", owner, {
+      moderation,
+    });
+  assert.equal((await moderate(old, "rejected")).statusCode, 204);
+  assert.deepEqual(
+    (
+      await req(
+        "GET",
+        base + "/requests?mine=true&includeRejected=false",
+        author,
+      )
+    ).json(),
+    [],
+  );
+  assert.equal(
+    (
+      await req(
+        "GET",
+        base + "/requests?mine=true&includeRejected=true",
+        author,
+      )
+    ).json()[0].category,
+    "bug",
+  );
+  assert.equal((await moderate(old, "approved")).statusCode, 204);
+  assert.equal((await moderate(winner, "approved")).statusCode, 204);
+  for (const [id, actor] of [
+    [old, author],
+    [winner, author],
+    [winner, voter],
+  ]) {
+    assert.equal(
+      (await req("PUT", base + "/requests/" + id + "/vote", actor)).statusCode,
+      204,
+    );
+  }
+  const merged = await req(
+    "PUT",
+    admin + "/requests/" + winner + "/details",
+    owner,
+    {
+      tags: [],
+      development: "planned",
+      duplicateOf: old,
+      version: 0,
+    },
+  );
+  assert.equal(merged.statusCode, 200, merged.body);
+  const list = (
+    await req("GET", base + "/requests?includeRejected=false", author)
+  ).json();
+  assert.deepEqual(
+    list.map((item: { id: string; votes: number; voted: boolean }) => [
+      item.id,
+      item.votes,
+      item.voted,
+    ]),
+    [[winner, 2, true]],
+  );
+  assert.equal(
+    (await req("GET", base + "/requests?mine=true", author)).json()[0]
+      .duplicateOf,
+    winner,
+  );
+  assert.equal(
+    (await req("DELETE", base + "/requests/" + old + "/vote", author))
+      .statusCode,
+    204,
+  );
+  assert.equal(
+    (await req("GET", base + "/requests/" + winner, author)).json().votes,
+    1,
+  );
+
+  const note = { body: "A fictional staff reply." };
+  assert.equal(
+    (
+      await req(
+        "POST",
+        admin + "/requests/" + winner + "/staff-comments",
+        author,
+        note,
+      )
+    ).statusCode,
+    401,
+  );
+  assert.equal(
+    (
+      await req(
+        "POST",
+        admin + "/requests/" + winner + "/staff-comments",
+        owner,
+        note,
+      )
+    ).statusCode,
+    204,
+  );
+  assert.equal(
+    (await req("GET", base + "/requests/" + winner, author)).json()
+      .staffComments[0].body,
+    note.body,
+  );
+
+  let board = (await req("GET", admin + "/board", owner)).json();
+  const change = async (command: object) => {
+    const response = await req("POST", admin + "/board/changes", owner, {
+      ...command,
+      version: board.version,
+    });
+    assert.equal(response.statusCode, 200, response.body);
+    board = response.json();
+  };
+  await change({
+    type: "card.create",
+    columnId: board.columns[0].id,
+    title: "Linked card",
+    description: "",
+    priority: "low",
+    assignee: null,
+    requestId: winner,
+  });
+  for (const column of [board.columns[1], board.columns.at(-1)]) {
+    await change({
+      type: "card.move",
+      id: board.cards[0].id,
+      columnId: column.id,
+      beforeId: null,
+    });
+  }
+  const updates = (
+    await req("GET", base + "/request-notifications", second)
+  ).json();
+  assert.deepEqual(
+    updates.items.map((item: { kind: string }) => item.kind),
+    ["done", "in_progress", "approved"],
+  );
+  assert.equal(updates.count, 3);
+  const notice = updates.items[0].id;
+  assert.equal(
+    (
+      await req("PUT", base + "/request-notifications/read", author, {
+        ids: [notice],
+      })
+    ).statusCode,
+    204,
+  );
+  assert.equal(
+    (await req("GET", base + "/request-notifications", second)).json().count,
+    3,
+  );
+  assert.equal(
+    (
+      await req("PUT", base + "/request-notifications/read", second, {
+        ids: [notice],
+      })
+    ).statusCode,
+    204,
+  );
+  assert.equal(
+    (await req("GET", base + "/request-notifications", second)).json().count,
+    2,
+  );
+
+  const blocks = base + "/request-submission-blocks";
+  assert.equal(
+    (await req("PUT", blocks, author, { subject: "author", blocked: true }))
+      .statusCode,
+    401,
+  );
+  assert.equal(
+    (
+      await req("PUT", blocks, integration.beta, {
+        subject: "author",
+        blocked: true,
+      })
+    ).statusCode,
+    401,
+  );
+  assert.equal(
+    (await req("PUT", blocks, credential, { subject: "author", blocked: true }))
+      .statusCode,
+    204,
+  );
+  assert.equal(
+    (await req("POST", base + "/requests", author, payload("Blocked")))
+      .statusCode,
+    403,
+  );
+  assert.equal(
+    (await req("GET", base + "/request-participation", author)).json().blocked,
+    true,
+  );
+  const authorId = (
+    await req("GET", admin + "/request-submission-blocks", owner)
+  ).json()[0].id;
+  assert.equal(
+    (
+      await req(
+        "PUT",
+        admin + "/request-submission-blocks/" + authorId,
+        owner,
+        { blocked: false },
+      )
+    ).statusCode,
+    204,
+  );
+  assert.equal(
+    (await req("GET", base + "/request-participation", author)).json().blocked,
+    false,
+  );
+  const pending = await add(author, "Pending");
+  assert.equal(
+    (await req("DELETE", admin + "/requests/" + pending, owner)).statusCode,
+    204,
+  );
+  assert.equal(
+    (await req("DELETE", admin + "/requests/" + winner, owner)).statusCode,
+    204,
+  );
+  assert.equal(
+    (await req("GET", base + "/requests/" + winner, second)).statusCode,
+    404,
+  );
+  assert.equal(
+    (await req("GET", base + "/requests/" + old, author)).json().duplicateOf,
+    null,
+  );
+  assert.equal(
+    (await req("GET", admin + "/board", owner)).json().cards[0].requestId,
+    null,
   );
 });

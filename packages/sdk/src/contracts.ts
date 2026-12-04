@@ -6,8 +6,14 @@ const nonblank = (maxLength: number) =>
   T.String({ minLength: 1, maxLength, pattern: "\\S" });
 export const params = T.Object({ project: key }, obj);
 export const item = T.Object({ project: key, id: uuid }, obj);
+export const requestCategory = T.String({ pattern: "^[a-z][a-z0-9-]{0,31}$" });
 export const submission = T.Object(
-  { title: nonblank(120), description: nonblank(3000), clientId: uuid },
+  {
+    title: nonblank(120),
+    description: nonblank(3000),
+    clientId: uuid,
+    category: T.Optional(requestCategory),
+  },
   obj,
 );
 export const exchange = T.Object({ subject: nonblank(160) }, obj);
@@ -39,6 +45,8 @@ export const record = T.Object({
   votes: T.Integer(),
   voted: T.Boolean(),
   created: T.String(),
+  category: T.Optional(T.Union([requestCategory, T.Null()])),
+  staffComments: T.Optional(T.Array(T.Object({ id: uuid, body: T.String() }))),
 });
 export const session = T.Object({
   accessToken: T.String(),
@@ -87,6 +95,7 @@ export const sharedBoard = T.Array(
   }),
 );
 export const config = T.Object({
+  requestFeatures: T.Optional(T.Boolean()),
   requests: T.Boolean(),
   voting: T.Boolean(),
   publicRead: T.Boolean(),
@@ -107,6 +116,8 @@ export const searchPage = T.Object(
     tag: T.Optional(T.String({ maxLength: 32 })),
     moderation: T.Optional(record.properties.moderation),
     sort: T.Optional(T.Union([T.Literal("recent"), T.Literal("votes")])),
+    mine: T.Optional(T.Boolean()),
+    includeRejected: T.Optional(T.Boolean()),
   },
   obj,
 );

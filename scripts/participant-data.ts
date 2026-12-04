@@ -39,7 +39,7 @@ try {
         subject,
         requests: (
           await db.query(
-            "SELECT id,title,description,moderation,development,created FROM requests WHERE project=$1 AND author=$2 ORDER BY created,id",
+            "SELECT id,title,description,category,moderation,development,created FROM requests WHERE project=$1 AND author=$2 ORDER BY created,id",
             args,
           )
         ).rows,
@@ -52,6 +52,18 @@ try {
         comments: (
           await db.query(
             "SELECT id,request_id,body,moderation,created FROM request_comments WHERE project=$1 AND author=$2 ORDER BY created,id",
+            args,
+          )
+        ).rows,
+        submissionBlocked: !!(
+          await db.query(
+            "SELECT FROM request_submission_blocks WHERE (project,source,subject)=($1,$2,$3)",
+            [project, source, subject],
+          )
+        ).rowCount,
+        notifications: (
+          await db.query(
+            "SELECT request_id,title,kind,created,read_at FROM request_notifications WHERE (project,recipient)=($1,$2) ORDER BY created,id",
             args,
           )
         ).rows,
@@ -86,6 +98,10 @@ try {
     await db.query(
       "UPDATE requests SET author=NULL,client_id=gen_random_uuid(),title='Solicitud retirada',description='Contenido retirado',tags='{}',moderation='rejected' WHERE project=$1 AND author=$2",
       args,
+    );
+    await db.query(
+      "DELETE FROM request_submission_blocks WHERE (project,source,subject)=($1,$2,$3)",
+      [project, source, subject],
     );
     await db.query("DELETE FROM identities WHERE project=$1 AND id=$2", args);
   });

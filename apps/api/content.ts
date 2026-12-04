@@ -4,6 +4,7 @@ import type { PoolClient } from "pg";
 import { saveUsedTags } from "./tags.ts";
 import * as S from "../../packages/sdk/src/contracts.ts";
 import { admin, projectAccess, participant, failure } from "./access.ts";
+import { groupRequests } from "./request-management.ts";
 import { pool, transaction } from "./db.ts";
 const strict = { additionalProperties: false };
 const idResult = T.Object({ id: S.uuid });
@@ -388,27 +389,32 @@ export function registerContent(app: FastifyInstance) {
     metadata,
     idResult,
     async (db, p, id, b) => {
-      if (b.duplicateOf) {
-        const target = await db.query(
-          "SELECT FROM requests WHERE project=$1 AND id=$2 AND id<>$3 AND moderation='approved' AND duplicate_of IS NULL AND NOT EXISTS(SELECT FROM requests WHERE project=$1 AND duplicate_of=$3)",
-          [p, b.duplicateOf, id],
-        );
-        if (!target.rowCount)
-          throw failure(400, "Selecciona una solicitud principal aprobada.");
-      }
+      if (
+        b.duplicateOf &&
+        !(
+          await db.query(
+            "SELECT FROM requests WHERE project=$1 AND id=$2 AND id<>$3",
+            [p, b.duplicateOf, id],
+          )
+        ).rowCount
+      )
+        throw failure(400, "Selecciona otra solicitud del proyecto.");
       const row = await db.query(
-        "UPDATE requests SET tags=$3,duplicate_of=$4,development=$5,metadata_version=metadata_version+1 WHERE project=$1 AND id=$2 AND metadata_version=$6 RETURNING id",
+        `UPDATE requests SET tags=$3,development=$4,
+          duplicate_of=CASE WHEN $5::uuid IS NULL THEN NULL ELSE duplicate_of END,metadata_version=metadata_version+1
+          WHERE project=$1 AND id=$2 AND metadata_version=$6 RETURNING id`,
         [
           p,
           id,
           await saveUsedTags(db, p, b.tags),
-          b.duplicateOf,
           b.development,
+          b.duplicateOf,
           b.version,
         ],
       );
       if (!row.rowCount)
         throw failure(409, "La solicitud cambió. Actualiza la vista.");
+      if (b.duplicateOf) await groupRequests(db, p, id, b.duplicateOf);
       return row.rows[0];
     },
   );
