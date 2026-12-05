@@ -1,4 +1,32 @@
 const english: Record<string, string> = {
+  Ideas: "Ideas",
+  Refinamiento: "Refinement",
+  Terminado: "Done",
+  Descartado: "Discarded",
+  "Etapa del flujo": "Workflow stage",
+  "Sin etapa asignada": "No assigned stage",
+  "Plan de implementación": "Implementation plan",
+  "Resultado para revisión": "Result for review",
+  "Planificar con Codex": "Plan with Codex",
+  "Aprobar plan y pasar a En curso": "Approve plan and move to In progress",
+  "Guarda los cambios de la tarjeta y vuelve a planificar antes de aprobar.":
+    "Save the card changes and plan again before approving.",
+  "Aprueba el plan desde el tablero antes de empezar.":
+    "Approve the plan in the board before starting.",
+  "La tarjeta necesita un plan antes de pasar a En curso.":
+    "The card needs a plan before moving to In progress.",
+  "Termina la tarjeta desde el tablero después de revisarla.":
+    "Complete the card in the board after reviewing it.",
+  "Revisa el resultado antes de terminar la tarjeta.":
+    "Review the result before completing the card.",
+  "Registra el resultado para enviar la tarjeta a revisión.":
+    "Record the result to send the card for review.",
+  "La tarjeta debe estar en Refinamiento para guardar el plan.":
+    "The card must be in Refinement to save a plan.",
+  "La tarjeta debe estar En curso con un plan aprobado.":
+    "The card must be In progress with an approved plan.",
+  "Configura una columna para revisión.": "Configure a review column.",
+  "Ya hay una columna para esta etapa.": "A column already uses this stage.",
   "Repositorio Git de Codex": "Codex Git repository",
   "Guardar repositorio": "Save repository",
   "Credencial de Codex": "Codex credential",
@@ -8,7 +36,7 @@ const english: Record<string, string> = {
   "Solo lectura": "Read only",
   "¿Revocar esta credencial de Codex?": "Revoke this Codex credential?",
   "Nombre de la credencial": "Credential name",
-  "Permitir crear y mover tarjetas": "Allow creating and moving cards",
+  "Permitir escribir en el tablero": "Allow board edits",
   "Generar credencial de Codex": "Generate Codex credential",
   "Desarrollar con Codex": "Develop with Codex",
   "Usa una URL Git HTTPS o SSH sin credenciales.":

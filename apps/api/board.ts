@@ -2,7 +2,13 @@ import type { FastifyInstance } from "fastify";
 import type { PoolClient } from "pg";
 import { params } from "../../packages/sdk/src/contracts.ts";
 import { transaction } from "./db.ts";
-import { board, change, type Board, type Change } from "./board-contracts.ts";
+import {
+  board,
+  change,
+  type Board,
+  type Change,
+  type WorkflowStage,
+} from "./board-contracts.ts";
 
 import { failure as fail, projectAccess } from "./access.ts";
 import { listTags, saveUsedTags } from "./tags.ts";
@@ -13,11 +19,12 @@ async function snapshot(
   codexRepository: string | null,
 ): Promise<Board> {
   const columns = await db.query(
-    "SELECT id,title,color FROM board_columns WHERE project=$1 ORDER BY position",
+    "SELECT id,title,color,workflow_stage AS stage FROM board_columns WHERE project=$1 ORDER BY position",
     [project],
   );
   const cards = await db.query(
-    `SELECT id,number,column_id AS "columnId",title,description,priority,assignee,tags,coalesce(public_title,'') AS "publicTitle",request_id AS "requestId"
+    `SELECT id,number,column_id AS "columnId",title,description,priority,assignee,tags,coalesce(public_title,'') AS "publicTitle",request_id AS "requestId",
+      implementation_plan AS plan,implementation_result AS result,plan_approved AS "planApproved"
     FROM board_cards WHERE project=$1 ORDER BY column_id,position`,
     [project],
   );
@@ -37,7 +44,7 @@ async function snapshot(
 async function moveCard(
   db: PoolClient,
   project: string,
-  target: Extract<Change, { type: "card.move" | "card.update" }>,
+  target: { id: string; columnId: string; beforeId: string | null },
 ) {
   const { id, columnId, beforeId } = target;
   const { rows } = await db.query<{ id: string }>(
@@ -55,18 +62,129 @@ async function moveCard(
     [project, columnId, order],
   );
 }
+type BoardSource = "board" | "codex";
+const scopeChanged =
+  "(title,description,tags) IS DISTINCT FROM ($3::text,$4::text,coalesce($7,tags))";
+
+async function updateWorkflowOnMove(
+  db: PoolClient,
+  project: string,
+  card: WorkflowCard | null,
+  target: WorkflowStage,
+  source: BoardSource,
+) {
+  const managed = await db.query(
+    "SELECT FROM board_columns WHERE project=$1 AND workflow_stage='refinement'",
+    [project],
+  );
+  if (!managed.rowCount) return;
+  if (target === "in_progress") {
+    if (source === "codex")
+      throw fail(403, "Aprueba el plan desde el tablero antes de empezar.");
+    if (!card?.plan)
+      throw fail(400, "La tarjeta necesita un plan antes de pasar a En curso.");
+    await db.query(
+      "UPDATE board_cards SET plan_approved=true,implementation_result='' WHERE project=$1 AND id=$2",
+      [project, card.id],
+    );
+  } else if (target === "done") {
+    if (source === "codex")
+      throw fail(
+        403,
+        "Termina la tarjeta desde el tablero después de revisarla.",
+      );
+    if (card?.stage !== "in_review")
+      throw fail(400, "Revisa el resultado antes de terminar la tarjeta.");
+  } else if (target === "in_review") {
+    if (source === "codex")
+      throw fail(
+        403,
+        "Registra el resultado para enviar la tarjeta a revisión.",
+      );
+  } else if (card) {
+    await db.query(
+      "UPDATE board_cards SET plan_approved=false WHERE project=$1 AND id=$2",
+      [project, card.id],
+    );
+  }
+}
+
+type WorkflowCard = {
+  id: string;
+  columnId: string;
+  stage: WorkflowStage;
+  plan: string;
+  planApproved: boolean;
+};
+
+async function loadWorkflowCard(db: PoolClient, project: string, id: string) {
+  const {
+    rows: [card],
+  } = await db.query<WorkflowCard>(
+    `SELECT b.id,b.column_id AS "columnId",c.workflow_stage AS stage,
+      b.implementation_plan AS plan,b.plan_approved AS "planApproved"
+    FROM board_cards b JOIN board_columns c ON (b.project,b.column_id)=(c.project,c.id)
+    WHERE b.project=$1 AND b.id=$2`,
+    [project, id],
+  );
+  if (!card) throw fail(404, "No se encontró la tarjeta.");
+  return card;
+}
+
+async function saveWorkflowText(
+  db: PoolClient,
+  project: string,
+  card: WorkflowCard,
+  command: { type: "card.plan" | "card.result"; text: string },
+) {
+  const text = command.text.trim();
+  if (command.type === "card.plan") {
+    if (card.stage !== "refinement")
+      throw fail(
+        400,
+        "La tarjeta debe estar en Refinamiento para guardar el plan.",
+      );
+    await db.query(
+      "UPDATE board_cards SET implementation_plan=$3,plan_approved=false,implementation_result='' WHERE project=$1 AND id=$2",
+      [project, card.id, text],
+    );
+    return;
+  }
+  if (card.stage !== "in_progress" || !card.planApproved)
+    throw fail(400, "La tarjeta debe estar En curso con un plan aprobado.");
+  const {
+    rows: [review],
+  } = await db.query<{ id: string }>(
+    "SELECT id FROM board_columns WHERE project=$1 AND workflow_stage='in_review'",
+    [project],
+  );
+  if (!review) throw fail(400, "Configura una columna para revisión.");
+  await db.query(
+    "UPDATE board_cards SET implementation_result=$3 WHERE project=$1 AND id=$2",
+    [project, card.id, text],
+  );
+  await moveCard(db, project, {
+    id: card.id,
+    columnId: review.id,
+    beforeId: null,
+  });
+}
+
 async function applyChange(
   db: PoolClient,
   project: string,
   command: Change,
   requestsEnabled: boolean,
+  source: BoardSource,
 ) {
+  let target: WorkflowStage = null;
   if ("columnId" in command) {
-    const column = await db.query(
-      "SELECT FROM board_columns WHERE project=$1 AND id=$2",
+    const column = await db.query<{ workflow_stage: WorkflowStage }>(
+      "SELECT workflow_stage FROM board_columns WHERE project=$1 AND id=$2",
       [project, command.columnId],
     );
     if (!column.rowCount) throw fail(404, "No se encontró la columna.");
+    target = column.rows[0].workflow_stage;
   }
   if ("assignee" in command && command.assignee !== null) {
     const member = await db.query(
@@ -77,18 +195,22 @@ async function applyChange(
       throw fail(400, "El responsable debe pertenecer al proyecto.");
   }
   if (
-    command.type === "card.update" ||
-    command.type === "card.move" ||
-    command.type === "card.delete"
+    (command.type === "column.create" || command.type === "column.update") &&
+    command.stage
   ) {
-    const card = await db.query(
-      "SELECT FROM board_cards WHERE project=$1 AND id=$2",
-      [project, command.id],
+    const used = await db.query(
+      "SELECT FROM board_columns WHERE project=$1 AND workflow_stage=$2 AND id IS DISTINCT FROM $3::uuid",
+      [
+        project,
+        command.stage,
+        command.type === "column.update" ? command.id : null,
+      ],
     );
-    if (!card.rowCount) throw fail(404, "No se encontró la tarjeta.");
+    if (used.rowCount) throw fail(400, "Ya hay una columna para esta etapa.");
   }
   switch (command.type) {
     case "card.create": {
+      await updateWorkflowOnMove(db, project, null, target, source);
       if (command.requestId) {
         if (!requestsEnabled)
           throw fail(403, "Las solicitudes están deshabilitadas.");
@@ -129,9 +251,15 @@ async function applyChange(
       );
       break;
     }
-    case "card.update":
+    case "card.update": {
+      const before = await loadWorkflowCard(db, project, command.id);
       await db.query(
-        "UPDATE board_cards SET title=$3,description=$4,priority=$5,assignee=$6,tags=coalesce($7,tags),public_title=CASE WHEN $8::text IS NULL THEN public_title ELSE nullif(trim($8),'') END WHERE project=$1 AND id=$2",
+        `UPDATE board_cards SET title=$3,description=$4,priority=$5,assignee=$6,
+         tags=coalesce($7,tags),public_title=CASE WHEN $8::text IS NULL THEN public_title ELSE nullif(trim($8),'') END,
+         implementation_plan=CASE WHEN ${scopeChanged} THEN '' ELSE implementation_plan END,
+         implementation_result=CASE WHEN ${scopeChanged} THEN '' ELSE implementation_result END,
+         plan_approved=plan_approved AND NOT (${scopeChanged})
+         WHERE project=$1 AND id=$2`,
         [
           project,
           command.id,
@@ -143,12 +271,35 @@ async function applyChange(
           command.publicTitle ?? null,
         ],
       );
+      if (before.columnId !== command.columnId)
+        await updateWorkflowOnMove(
+          db,
+          project,
+          await loadWorkflowCard(db, project, command.id),
+          target,
+          source,
+        );
       await moveCard(db, project, command);
       break;
-    case "card.move":
+    }
+    case "card.move": {
+      const card = await loadWorkflowCard(db, project, command.id);
+      if (card.columnId !== command.columnId)
+        await updateWorkflowOnMove(db, project, card, target, source);
       await moveCard(db, project, command);
+      break;
+    }
+    case "card.plan":
+    case "card.result":
+      await saveWorkflowText(
+        db,
+        project,
+        await loadWorkflowCard(db, project, command.id),
+        command,
+      );
       break;
     case "card.delete":
+      await loadWorkflowCard(db, project, command.id);
       await db.query(
         "UPDATE roadmap_entries SET card_id=NULL,version=version+1 WHERE project=$1 AND card_id=$2",
         [project, command.id],
@@ -160,8 +311,8 @@ async function applyChange(
       break;
     case "column.create":
       await db.query(
-        "INSERT INTO board_columns(project,title,color,position) SELECT $1,$2,$3,coalesce(max(position),0)+1 FROM board_columns WHERE project=$1",
-        [project, command.title.trim(), command.color],
+        "INSERT INTO board_columns(project,title,color,position,workflow_stage) SELECT $1,$2,$3,coalesce(max(position),0)+1,$4 FROM board_columns WHERE project=$1",
+        [project, command.title.trim(), command.color, command.stage ?? null],
       );
       break;
     case "column.update":
@@ -175,8 +326,15 @@ async function applyChange(
       if (index < 0) throw fail(404, "No se encontró la columna.");
       if (command.type === "column.update") {
         await db.query(
-          "UPDATE board_columns SET title=$3,color=$4 WHERE project=$1 AND id=$2",
-          [project, command.id, command.title.trim(), command.color],
+          "UPDATE board_columns SET title=$3,color=$4,workflow_stage=CASE WHEN $5 THEN $6 ELSE workflow_stage END WHERE project=$1 AND id=$2",
+          [
+            project,
+            command.id,
+            command.title.trim(),
+            command.color,
+            command.stage !== undefined,
+            command.stage ?? null,
+          ],
         );
       } else if (command.type === "column.move") {
         const neighbor = rows[index + (command.direction === "left" ? -1 : 1)];
@@ -217,7 +375,7 @@ export async function changeBoard(
   command: Change,
   requestsEnabled: boolean,
   actor: string,
-  source: "board" | "codex" = "board",
+  source: BoardSource = "board",
 ): Promise<number> {
   const version = await db.query(
     "UPDATE projects SET board_version=board_version+1 WHERE key=$1 AND board_version=$2 RETURNING board_version",
@@ -228,7 +386,7 @@ export async function changeBoard(
       409,
       "El tablero cambió. Revisa la versión actual antes de volver a guardar.",
     );
-  await applyChange(db, project, command, requestsEnabled);
+  await applyChange(db, project, command, requestsEnabled, source);
   await db.query(
     "INSERT INTO audit(project,admin,action,resource) VALUES($1,$2,$3,$4)",
     [

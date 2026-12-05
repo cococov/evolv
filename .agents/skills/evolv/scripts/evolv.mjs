@@ -8,6 +8,8 @@ const help = `Uso: node evolv.mjs <comando>
   get <tarjeta>
   create <id-columna> <versión>                      lee JSON por stdin
   move <tarjeta> <id-columna> <versión> [antes-de]
+  plan <tarjeta> <versión>                          lee texto por stdin
+  result <tarjeta> <versión>                        lee texto por stdin
 
 Configura .env.evolv.local en la raíz Git con EVOLV_CODEX_ORIGIN,
 EVOLV_CODEX_PROJECT y EVOLV_CODEX_TOKEN. Usa HTTPS o HTTP en loopback.`;
@@ -124,6 +126,15 @@ async function main() {
         ...(fourth ? { beforeNumber: cardNumber(fourth, project) } : {}),
       };
       break;
+    case "plan":
+    case "result": {
+      if (args.length !== 2) throw Error(help);
+      path = "/cards/" + cardNumber(first, project) + "/" + command;
+      const text = readFileSync(0, "utf8").trim();
+      if (!text) throw Error("Envía el texto por stdin.");
+      payload = { version: integer(second), text };
+      break;
+    }
     default:
       throw Error(help);
   }

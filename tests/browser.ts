@@ -1,7 +1,7 @@
 import axe from "axe-core";
 import { chromium, expect, type Page } from "@playwright/test";
 import { execFileSync, spawn } from "node:child_process";
-import { mkdtemp, readFile, rm, symlink } from "node:fs/promises";
+import { mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve, join } from "node:path";
 import { once } from "node:events";
@@ -504,6 +504,119 @@ try {
   await expect(panel.getByRole("option", { name: "Demo Gamma" })).toHaveCount(
     0,
   );
+  const adminPath = panelUrl + "/v1/admin/projects/alpha";
+  const boardPath = adminPath + "/board";
+  const origin = { Origin: panelUrl };
+  const repository = "https://git.example.org/demo/alpha.git";
+  expect(
+    (
+      await panel.request.put(adminPath + "/codex-repository", {
+        headers: origin,
+        data: { repository },
+      })
+    ).ok(),
+  ).toBe(true);
+  const initialBoard = await (await panel.request.get(boardPath)).json();
+  const refinement = await panel.request.post(boardPath + "/changes", {
+    headers: origin,
+    data: {
+      type: "column.create",
+      title: "Refinar con IA",
+      stage: "refinement",
+      color: "blue",
+      version: initialBoard.version,
+    },
+  });
+  expect(refinement.ok()).toBe(true);
+  const boardWithStage =
+    (await refinement.json()) as import("../apps/api/board-contracts.ts").Board;
+  const cardTitle = "Probar el flujo de Codex";
+  const created = await panel.request.post(boardPath + "/changes", {
+    headers: origin,
+    data: {
+      type: "card.create",
+      version: boardWithStage.version,
+      title: cardTitle,
+      description: "Agregar un filtro de ejemplo",
+      priority: "medium",
+      assignee: null,
+      columnId: boardWithStage.columns.find(
+        (column) => column.stage === "refinement",
+      )!.id,
+    },
+  });
+  expect(created.ok()).toBe(true);
+  const createdBoard =
+    (await created.json()) as import("../apps/api/board-contracts.ts").Board;
+  const task = createdBoard.cards.find((item) => item.title === cardTitle)!;
+  const issued = await panel.request.post(adminPath + "/codex-credentials", {
+    headers: origin,
+    data: { name: "Prueba de flujo", canWrite: true },
+  });
+  expect(issued.status()).toBe(201);
+  const credential = (await issued.json()).credential;
+  execFileSync("git", ["init", "-q", work]);
+  await writeFile(
+    join(work, ".env.evolv.local"),
+    "EVOLV_CODEX_ORIGIN=" +
+      panelUrl +
+      "\nEVOLV_CODEX_PROJECT=alpha\nEVOLV_CODEX_TOKEN=" +
+      credential +
+      "\n",
+    { mode: 0o600, flag: "wx" },
+  );
+  const cli = resolve(".agents/skills/evolv/scripts/evolv.mjs");
+  function command(action: string, version: number, input: string) {
+    return JSON.parse(
+      execFileSync(
+        process.execPath,
+        [cli, action, String(task.number), String(version)],
+        {
+          cwd: work,
+          input,
+          encoding: "utf8",
+        },
+      ),
+    );
+  }
+  const saved = command(
+    "plan",
+    createdBoard.version,
+    "Agregar el filtro y ejecutar las pruebas.",
+  );
+  expect(saved.card.stage).toBe("refinement");
+  await panel.reload();
+  const openTask = () =>
+    panel.getByRole("button", { name: new RegExp(cardTitle) }).click();
+  await openTask();
+  const planningLink = panel.getByRole("link", {
+    name: "Planificar con Codex",
+  });
+  await expect(planningLink).toHaveAttribute("href", /^codex:\/\/new\?/);
+  await expect(panel.getByText(saved.card.plan, { exact: true })).toBeVisible();
+  await panel
+    .getByRole("button", { name: "Aprobar plan y pasar a En curso" })
+    .click();
+  await expect(panel.getByRole("dialog")).toHaveCount(0);
+  await openTask();
+  await expect(
+    panel.getByRole("link", { name: "Desarrollar con Codex" }),
+  ).toBeVisible();
+  const approvedBoard = await (await panel.request.get(boardPath)).json();
+  const completed = command(
+    "result",
+    approvedBoard.version,
+    "Filtro listo. Pruebas exitosas.",
+  );
+  expect(completed.card.stage).toBe("in_review");
+  await panel.reload();
+  await openTask();
+  await expect(
+    panel.getByText(completed.card.result, { exact: true }),
+  ).toBeVisible();
+  await accessibility(panel, "Resultado de Codex en revisión");
+  await panel.getByRole("button", { name: "Cerrar", exact: true }).click();
+  console.log("Verified Codex planning and review workflow");
   await panel.getByRole("button", { name: "Cerrar sesión" }).click();
   await expect(
     panel.getByRole("link", { name: "Continuar con Discord" }),
