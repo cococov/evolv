@@ -1,6 +1,12 @@
 import { tr } from "./i18n.ts";
 import React, { useEffect, useRef, useState, type ReactNode } from "react";
-import type { Board, Card, Change, Column } from "../api/board-contracts.ts";
+import type {
+  Board,
+  Card,
+  Change,
+  Column,
+  WorkflowStage,
+} from "../api/board-contracts.ts";
 import { Icon } from "./icons.tsx";
 import { TagPicker } from "./tags.tsx";
 export type Command = Change extends infer C
@@ -21,6 +27,15 @@ const colors = {
   green: tr("Verde"),
   blue: tr("Azul"),
   rose: tr("Rosa"),
+};
+const stages = {
+  ideas: tr("Ideas"),
+  backlog: "Backlog",
+  refinement: tr("Refinamiento"),
+  in_progress: tr("En curso"),
+  in_review: tr("En revisión"),
+  done: tr("Terminado"),
+  discarded: tr("Descartado"),
 };
 export type Source = { id: string; title: string; description: string };
 export function cardCode(project: string, card: Card) {
@@ -121,6 +136,12 @@ export function CardEditor({
   const choices = board.cards.filter(
     (c) => c.columnId === column && c.id !== card?.id,
   );
+  const stage = board.columns.find((lane) => lane.id === card?.columnId)?.stage;
+  const managed = board.columns.some((lane) => lane.stage === "refinement");
+  const active = board.columns.find((lane) => lane.stage === "in_progress");
+  const planning = stage === "refinement";
+  const canDevelop =
+    !managed || (stage === "in_progress" && card?.planApproved);
   return (
     <Modal
       title={
@@ -294,20 +315,64 @@ export function CardEditor({
               {" " + tr("Vinculada a una solicitud aprobada")}
             </p>
           )}
+          {card?.plan && (
+            <section className="card-workflow">
+              <h3>{tr("Plan de implementación")}</h3>
+              <pre>{card.plan}</pre>
+            </section>
+          )}
+          {card?.result && (
+            <section className="card-workflow">
+              <h3>{tr("Resultado para revisión")}</h3>
+              <pre>{card.result}</pre>
+            </section>
+          )}
           <div className="dialog-actions">
-            {card && board.codexRepository && (
+            {card && board.codexRepository && (planning || canDevelop) && (
               <a
                 className="secondary"
                 href={
                   "codex://new?" +
                   new URLSearchParams({
                     originUrl: board.codexRepository,
-                    prompt: `Usa la skill evolv para consultar e implementar la tarjeta ${cardCode(project, card)} en este repositorio. Ejecuta las pruebas pertinentes y deja los cambios para revisión.`,
+                    prompt: planning
+                      ? `Usa $evolv para planificar la tarjeta ${cardCode(project, card)}. Guarda el plan en Evolv para que pueda revisarlo.`
+                      : `Usa $evolv para desarrollar la tarjeta ${cardCode(project, card)}. Sigue el plan aprobado si corresponde, ejecuta las pruebas y deja el resultado para revisión.`,
                   })
                 }
               >
-                {tr("Desarrollar con Codex")}
+                {planning
+                  ? tr("Planificar con Codex")
+                  : tr("Desarrollar con Codex")}
               </a>
+            )}
+            {card?.plan && planning && active && editable && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  const unchanged =
+                    title === card.title &&
+                    description === card.description &&
+                    JSON.stringify(tags) === JSON.stringify(card.tags ?? []);
+                  if (!unchanged) {
+                    alert(
+                      tr(
+                        "Guarda los cambios de la tarjeta y vuelve a planificar antes de aprobar.",
+                      ),
+                    );
+                    return;
+                  }
+                  void save({
+                    type: "card.move",
+                    id: card.id,
+                    columnId: active.id,
+                    beforeId: null,
+                  });
+                }}
+              >
+                {tr("Aprobar plan y pasar a En curso")}
+              </button>
             )}
             {card && editable && (
               <button
@@ -348,6 +413,7 @@ export function ColumnEditor({
 }: EditorProps & { column?: Column }) {
   const [title, setTitle] = useState(column?.title ?? ""),
     [color, setColor] = useState<Column["color"]>(column?.color ?? "blue"),
+    [stage, setStage] = useState<WorkflowStage>(column?.stage ?? null),
     [deleting, setDeleting] = useState(false);
   const index = board.columns.findIndex((c) => c.id === column?.id);
   const hasCards = board.cards.some((c) => c.columnId === column?.id);
@@ -389,8 +455,14 @@ export function ColumnEditor({
             if (title.trim())
               void save(
                 column
-                  ? { type: "column.update", id: column.id, title, color }
-                  : { type: "column.create", title, color },
+                  ? {
+                      type: "column.update",
+                      id: column.id,
+                      title,
+                      color,
+                      stage,
+                    }
+                  : { type: "column.create", title, color, stage },
               );
           }}
         >
@@ -405,6 +477,28 @@ export function ColumnEditor({
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
               />
+            </label>
+            <label>
+              {tr("Etapa del flujo")}
+              <select
+                value={stage ?? ""}
+                onChange={(e) =>
+                  setStage((e.target.value || null) as WorkflowStage)
+                }
+              >
+                <option value="">{tr("Sin etapa asignada")}</option>
+                {Object.entries(stages).map(([value, name]) => (
+                  <option
+                    key={value}
+                    value={value}
+                    disabled={board.columns.some(
+                      (lane) => lane.id !== column?.id && lane.stage === value,
+                    )}
+                  >
+                    {name}
+                  </option>
+                ))}
+              </select>
             </label>
             <fieldset className="palette">
               <legend>Color</legend>

@@ -27,7 +27,23 @@ const cardFields = {
   priority,
   assignee: nullableId,
 };
-const columnFields = { title: title(40), color };
+export const workflowStage = T.Union([
+  T.Literal("ideas"),
+  T.Literal("backlog"),
+  T.Literal("refinement"),
+  T.Literal("in_progress"),
+  T.Literal("in_review"),
+  T.Literal("done"),
+  T.Literal("discarded"),
+  T.Null(),
+]);
+export const workflowText = title(8000);
+export type WorkflowStage = Static<typeof workflowStage>;
+const columnFields = {
+  title: title(40),
+  color,
+  stage: T.Optional(workflowStage),
+};
 const version = T.Integer({ minimum: 0 });
 export const change = T.Union([
   T.Object(
@@ -61,6 +77,15 @@ export const change = T.Union([
   ),
   T.Object({ type: T.Literal("card.delete"), version, id: uuid }, strict),
   T.Object(
+    {
+      type: T.Union([T.Literal("card.plan"), T.Literal("card.result")]),
+      version,
+      id: uuid,
+      text: workflowText,
+    },
+    strict,
+  ),
+  T.Object(
     { type: T.Literal("column.create"), version, ...columnFields },
     strict,
   ),
@@ -89,6 +114,9 @@ export const board = T.Object({
       number: T.Integer(),
       ...cardFields,
       requestId: nullableId,
+      plan: T.String(),
+      result: T.String(),
+      planApproved: T.Boolean(),
     }),
   ),
   members: T.Array(T.Object({ id: uuid, name: T.String() })),

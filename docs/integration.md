@@ -223,3 +223,16 @@ Usa `$evolv desarrolla la tarjeta 42` en Codex o prueba el vínculo con
 22.12 o superior y Git. La API usa el prefijo `/v1/codex/projects/{project}`.
 Consúltala con el esquema OpenAPI de tu instalación para ver las rutas y sus
 campos. Las escrituras requieren la versión vigente del tablero.
+
+### Ideas, refinamiento y desarrollo
+
+**Ideas → Backlog → Refinamiento → En curso → En revisión → Terminado**.
+
+- Crea tus ideas en **Ideas**. Al llevar una sugerencia aprobada al tablero, Evolv propone esa misma columna. Cuando decidas hacerla, define el título, la descripción y las etiquetas en **Backlog**.
+- Mueve la tarjeta a **Refinamiento** y elige **Planificar con Codex**. La skill guarda el plan en la tarjeta. Puedes pedirle ajustes en el mismo chat. Cuando el plan esté listo, elige **Aprobar plan y pasar a En curso**.
+- En el mismo chat, pide `$evolv desarrolla la tarjeta 42` con su número, o abre **Desarrollar con Codex** desde **En curso**. La skill trabaja con el plan aprobado y guarda el resultado y las pruebas. Ese paso mueve la tarjeta a **En revisión**. Una persona revisa el resultado y la pasa a **Terminado**. El movimiento a **En curso** registra la aprobación. La ejecución comienza al enviar la tarea a Codex.
+- Usa **Descartado** para las ideas o tarjetas que decidas abandonar. Las sugerencias vinculadas allí vuelven a figurar como backlog, sin marcarse como completadas.
+
+En **Editar columna**, la opción **Etapa del flujo** asigna un significado estable a la columna. Puedes cambiar el nombre visible o el orden. La actualización reconoce las columnas existentes **Backlog**, **Refinamiento**, **En curso**, **En revisión**, **Terminado** y **Descartado** y añade **Ideas** cuando ya existe **Refinamiento**. En otros tableros, asigna la etapa de **Refinamiento** para activar la aprobación del plan.
+
+Guardar un cambio de título, descripción o etiquetas invalida el plan anterior. Si ya estaba en desarrollo, devuelve la tarjeta a **Refinamiento** para generar y aprobar un nuevo plan. El plan y el resultado son internos. La credencial de la skill necesita permiso de escritura para guardarlos.

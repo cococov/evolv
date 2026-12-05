@@ -4,6 +4,7 @@ import { Type as T } from "@sinclair/typebox";
 import { key, uuid } from "../../packages/sdk/src/contracts.ts";
 import { bearer, failure, projectAccess } from "./access.ts";
 import { changeBoard } from "./board.ts";
+import { workflowStage, workflowText } from "./board-contracts.ts";
 import { hash, token, transaction } from "./db.ts";
 
 const strict = { additionalProperties: false };
@@ -25,12 +26,22 @@ const cardSummary = T.Object({
 });
 const cardDetail = T.Composite([
   cardSummary,
-  T.Object({ description: T.String(), tags: T.Array(T.String()) }),
+  T.Object({
+    description: T.String(),
+    tags: T.Array(T.String()),
+    stage: workflowStage,
+    plan: T.String(),
+    result: T.String(),
+    planApproved: T.Boolean(),
+    managed: T.Boolean(),
+  }),
 ]);
 const cardResult = T.Object({ version, card: cardDetail });
 const boardResult = T.Object({
   version,
-  columns: T.Array(T.Object({ id: uuid, title: T.String() })),
+  columns: T.Array(
+    T.Object({ id: uuid, title: T.String(), stage: workflowStage }),
+  ),
   cards: T.Array(cardSummary),
 });
 const cardInput = {
@@ -43,6 +54,7 @@ const move = T.Object(
   { version, columnId: uuid, beforeNumber: T.Optional(number) },
   strict,
 );
+const workflowNote = T.Object({ version, text: workflowText }, strict);
 const label = T.String({ minLength: 1, maxLength: 80, pattern: "\\S" });
 const issue = T.Object({ name: label, canWrite: T.Boolean() }, strict);
 const credential = T.Object({
@@ -120,7 +132,11 @@ async function loadCard(db: PoolClient, project: string, number: number) {
   const {
     rows: [card],
   } = await db.query<typeof cardDetail.static & { id: string }>(
-    `SELECT id,${summaryFields},description,tags FROM board_cards WHERE project=$1 AND number=$2`,
+    `SELECT id,${summaryFields},description,tags,implementation_plan AS plan,
+      implementation_result AS result,plan_approved AS "planApproved",
+      (SELECT c.workflow_stage FROM board_columns c WHERE (c.project,c.id)=(b.project,b.column_id)) AS stage,
+      EXISTS (SELECT FROM board_columns c WHERE c.project=b.project AND c.workflow_stage='refinement') AS managed
+      FROM board_cards b WHERE project=$1 AND number=$2`,
     [project, number],
   );
   if (!card) throw failure(404, "No se encontró la tarjeta.");
@@ -287,7 +303,7 @@ export function registerCodex(app: FastifyInstance) {
         const { project } = r.params as typeof projectParams.static;
         const scope = await authorize(r, db, project, false);
         const columns = await db.query(
-          "SELECT id,title FROM board_columns WHERE project=$1 ORDER BY position",
+          "SELECT id,title,workflow_stage AS stage FROM board_columns WHERE project=$1 ORDER BY position",
           [project],
         );
         const cards = await db.query(
@@ -383,4 +399,41 @@ export function registerCodex(app: FastifyInstance) {
         return { version: updated, card: await loadCard(db, project, number) };
       }),
   );
+  for (const note of ["plan", "result"] as const) {
+    app.post(
+      base + "/cards/:number/" + note,
+      {
+        schema: {
+          security: codexSecurity,
+          params: cardParams,
+          body: workflowNote,
+          response: { 200: cardResult },
+        },
+      },
+      (r) =>
+        transaction(async (db) => {
+          const { project, number } = r.params as typeof cardParams.static;
+          const { version, text } = r.body as typeof workflowNote.static;
+          const scope = await authorize(r, db, project, true);
+          const { id } = await loadCard(db, project, number);
+          const newVersion = await changeBoard(
+            db,
+            project,
+            {
+              type: note === "plan" ? "card.plan" : "card.result",
+              id,
+              version,
+              text,
+            },
+            scope.requests,
+            scope.issuer,
+            "codex",
+          );
+          return {
+            version: newVersion,
+            card: await loadCard(db, project, number),
+          };
+        }),
+    );
+  }
 }

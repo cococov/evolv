@@ -149,10 +149,29 @@ before(async () => {
           WHERE r.project='legacy' AND r.title='Duplicado previo';
       `);
     }
+    if (file === "012.sql") {
+      await pool.query(`
+        UPDATE board_columns SET
+          title=CASE title WHEN 'Pendiente' THEN 'Backlog' WHEN 'Hecho' THEN 'Terminado' ELSE title END,
+          position=position+CASE WHEN position=0 THEN 0 ELSE 1 END
+        WHERE project='legacy';
+        INSERT INTO board_columns(project,position,title,color) VALUES
+          ('legacy',1,'Refinamiento','blue'), ('legacy',5,'Descartado','rose');
+        WITH request AS (
+          INSERT INTO requests(project,client_id,title,description,moderation)
+            VALUES ('legacy',gen_random_uuid(),'Descartada antes de migrar','Idea anterior','approved')
+            RETURNING id
+        )
+        UPDATE board_cards b SET request_id=request.id,column_id=c.id
+          FROM request,board_columns c WHERE b.project='legacy' AND b.number=1
+            AND c.project=b.project AND c.title='Descartado';
+        UPDATE projects SET next_card_number=2 WHERE key='legacy';
+      `);
+    }
     await pool.query(await readFile("db/" + file, "utf8"));
   }
   const migratedRequests = await pool.query(
-    "SELECT title,r.duplicate_of FROM requests r WHERE project='legacy' ORDER BY title",
+    "SELECT title,r.duplicate_of FROM requests r WHERE project='legacy' AND title IN ('Solicitud previa','Duplicado previo') ORDER BY title",
   );
   assert.equal(migratedRequests.rows[0].title, "Duplicado previo");
   assert.equal(migratedRequests.rows[0].duplicate_of, null);
@@ -1992,4 +2011,164 @@ test("Codex scopes board operations to the project, credential and board version
     (await request("GET", base + "/board", readonly.credential)).statusCode,
     403,
   );
+});
+
+test("Project workflow uses stable stages and sends an approved Codex result to human review", async () => {
+  const project = "legacy";
+  const panel = "/v1/admin/projects/" + project;
+  const path = panel + "/board";
+  const codex = "/v1/codex/projects/" + project;
+  const request = (
+    method: HTTPMethods,
+    url: string,
+    access: string,
+    payload?: object,
+  ) => req(method, url, access, payload, "192.0.2.12");
+  type Board = import("../apps/api/board-contracts.ts").Board;
+  async function checked(
+    method: HTTPMethods,
+    url: string,
+    access: string,
+    status: number,
+    payload?: object,
+  ) {
+    const response = await request(method, url, access, payload);
+    assert.equal(response.statusCode, status, response.body);
+    return response.json();
+  }
+  let board: Board = await checked("GET", path, owner, 200);
+  assert.deepEqual(
+    board.columns.map((column) => [column.title, column.stage]),
+    [
+      ["Ideas", "ideas"],
+      ["Backlog", "backlog"],
+      ["Refinamiento", "refinement"],
+      ["En curso", "in_progress"],
+      ["En revisión", "in_review"],
+      ["Terminado", "done"],
+      ["Descartado", "discarded"],
+    ],
+  );
+  const [ideas, backlog, refinement, active, review, done, discarded] =
+    board.columns;
+  const currentDevelopment = async (id: string) =>
+    (
+      await pool.query(
+        "SELECT development FROM requests WHERE project=$1 AND id=$2",
+        [project, id],
+      )
+    ).rows[0].development;
+  const oldRequest = board.cards[0].requestId!;
+  assert.equal(await currentDevelopment(oldRequest), "backlog");
+
+  const suggestion = (
+    await pool.query<{ id: string }>(
+      "INSERT INTO requests(project,client_id,title,description,moderation) VALUES($1,gen_random_uuid(),'Filtro de ejemplo','Filtrar por prioridad','approved') RETURNING id",
+      [project],
+    )
+  ).rows[0];
+  const personal = {
+    columnId: ideas.id,
+    title: "Idea propia",
+    description: "Un tablero de ejemplo",
+    priority: "medium",
+    assignee: null,
+  };
+  async function change(fields: object, status = 200) {
+    const response = await checked("POST", path + "/changes", owner, status, {
+      ...fields,
+      version: board.version,
+    });
+    if (status === 200) board = response;
+  }
+  await change({ type: "card.create", ...personal });
+  await change({
+    type: "card.create",
+    ...personal,
+    title: "Idea sugerida",
+    requestId: suggestion.id,
+  });
+  let card = board.cards.find((card) => card.requestId === suggestion.id)!;
+  const move = (target: typeof ideas, status = 200) =>
+    change(
+      { type: "card.move", id: card.id, columnId: target.id, beforeId: null },
+      status,
+    );
+  await move(backlog);
+  assert.equal(await currentDevelopment(suggestion.id), "planned");
+  await move(refinement);
+  await move(active, 400);
+
+  const { credential } = await checked(
+    "POST",
+    panel + "/codex-credentials",
+    owner,
+    201,
+    {
+      name: "Demo del flujo",
+      canWrite: true,
+    },
+  );
+  const cardPath = codex + "/cards/" + card.number;
+  const note = (action: "plan" | "result", text: string, status: number) =>
+    checked("POST", cardPath + "/" + action, credential, status, {
+      version: board.version,
+      text,
+    });
+  const draft = await note("plan", "Implementar el filtro y verificarlo.", 200);
+  assert.equal(draft.card.planApproved, false);
+  const before = await checked("GET", cardPath, credential, 200);
+  assert.equal(before.card.stage, "refinement");
+  board = await checked("GET", path, owner, 200);
+  await checked("POST", cardPath + "/move", credential, 403, {
+    version: board.version,
+    columnId: active.id,
+  });
+  await note("result", "Resultado sin aprobar", 400);
+  await move(active);
+  assert.equal(await currentDevelopment(suggestion.id), "in_progress");
+  card = board.cards.find((item) => item.id === card.id)!;
+  assert.equal(card.planApproved, true);
+  await change({
+    type: "card.update",
+    id: card.id,
+    ...personal,
+    columnId: active.id,
+    title: card.title,
+    description: "Nuevo alcance",
+    beforeId: null,
+  });
+  await note("result", "Trabajo del alcance anterior", 400);
+  await move(refinement);
+  await note("plan", "Implementar el nuevo alcance y probarlo.", 200);
+  board = await checked("GET", path, owner, 200);
+  await move(active);
+
+  const result = await note(
+    "result",
+    "El filtro funciona. Pruebas locales exitosas.",
+    200,
+  );
+  assert.equal(result.card.stage, "in_review");
+  assert.equal(result.card.columnId, review.id);
+  assert.equal(
+    result.card.result,
+    "El filtro funciona. Pruebas locales exitosas.",
+  );
+  assert.equal(await currentDevelopment(suggestion.id), "in_review");
+  board = await checked("GET", path, owner, 200);
+  await checked("POST", cardPath + "/move", credential, 403, {
+    version: board.version,
+    columnId: done.id,
+  });
+  await change({
+    type: "column.update",
+    id: done.id,
+    title: "Entregado",
+    color: done.color,
+  });
+  await move(done);
+  assert.equal(await currentDevelopment(suggestion.id), "done");
+  await move(discarded);
+  assert.equal(await currentDevelopment(suggestion.id), "backlog");
 });

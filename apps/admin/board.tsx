@@ -60,7 +60,10 @@ export function Kanban({
           const card = data.cards.find((c) => c.requestId === src.id);
           setEditor({
             kind: "card",
-            columnId: card?.columnId ?? data.columns[0].id,
+            columnId:
+              card?.columnId ??
+              data.columns.find((lane) => lane.stage === "ideas")?.id ??
+              data.columns[0].id,
             card,
             source: src,
           });

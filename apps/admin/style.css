@@ -1331,3 +1331,13 @@ dialog textarea {
 .request-block-row {
   margin-block: .6rem;
 }
+
+.card-workflow pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: inherit;
+  background: var(--lane);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 12px;
+}

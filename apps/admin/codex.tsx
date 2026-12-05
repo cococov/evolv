@@ -104,7 +104,7 @@ export function CodexSettings({ call, project }: Context) {
             </label>
             <label className="check-label">
               <input name="write" type="checkbox" />
-              {tr("Permitir crear y mover tarjetas")}
+              {tr("Permitir escribir en el tablero")}
             </label>
             <button>{tr("Generar credencial de Codex")}</button>
           </fieldset>
