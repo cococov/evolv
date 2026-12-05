@@ -194,3 +194,32 @@ La exportación crea un archivo nuevo con permisos privados. El borrado retira s
 - Montar los componentes con la URL pública de la API, configurar CSP y probar login, renovación, cambio de usuario y salida.
 - Probar envío, moderación y publicación con dos cuentas de proyectos distintos. Verificar el proyecto de los resultados, los totales y las vistas embebidas.
 - Ensayar rotación, recuperación desde backup y atención de solicitudes de datos. Revisar el contenido de los paquetes y conservar la configuración específica en el repositorio del consumidor.
+
+## Trabajar con tarjetas desde Codex
+
+En Evolv, abre **Configuración → Codex** como administrador del proyecto.
+Guarda la URL remota de Git, tal como aparece en el espacio de trabajo de
+Codex Desktop. **Desarrollar con Codex** en el detalle de una tarjeta abre
+un chat con el proyecto y el número de tarjeta en el mensaje preparado.
+
+Emite una credencial de Codex para cada instalación. El permiso predeterminado
+permite consultar el tablero y el detalle de sus tarjetas. Habilita escritura
+si la instalación debe crear o mover tarjetas. Evolv muestra la credencial
+una vez. Puedes revocarla desde el mismo panel.
+
+Instala la [skill evolv](../.agents/skills/evolv/SKILL.md) copiando su directorio
+completo a `.agents/skills/evolv` en el repositorio consumidor. En la raíz de
+ese repositorio, crea un archivo ignorado por Git llamado `.env.evolv.local`,
+con permisos 600 y estas variables.
+
+```dotenv
+EVOLV_CODEX_ORIGIN=https://evolv.example.org
+EVOLV_CODEX_PROJECT=demo-alpha
+EVOLV_CODEX_TOKEN=<credencial de Codex>
+```
+
+Usa `$evolv desarrolla la tarjeta 42` en Codex o prueba el vínculo con
+`node .agents/skills/evolv/scripts/evolv.mjs board`. El CLI requiere Node.js
+22.12 o superior y Git. La API usa el prefijo `/v1/codex/projects/{project}`.
+Consúltala con el esquema OpenAPI de tu instalación para ver las rutas y sus
+campos. Las escrituras requieren la versión vigente del tablero.

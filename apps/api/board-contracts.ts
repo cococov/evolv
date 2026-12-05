@@ -81,6 +81,7 @@ export const change = T.Union([
 ]);
 export const board = T.Object({
   version,
+  codexRepository: T.Optional(T.String()),
   columns: T.Array(T.Object({ id: uuid, ...columnFields })),
   cards: T.Array(
     T.Object({

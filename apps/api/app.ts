@@ -8,6 +8,7 @@ import * as S from "../../packages/sdk/src/contracts.ts";
 import { pool, transaction, hash, token } from "./db.ts";
 import { registerDiscord } from "./discord.ts";
 import { registerBoard } from "./board.ts";
+import { registerCodex } from "./codex.ts";
 import {
   staff,
   admin,
@@ -57,6 +58,11 @@ export async function createApi(
               ? "__Host-evolv_admin"
               : "evolv_admin",
             description: "Administrative session",
+          },
+          codex: {
+            type: "http",
+            scheme: "bearer",
+            description: "Project Codex credential",
           },
           integration: {
             type: "http",
@@ -189,6 +195,7 @@ export async function createApi(
   }
   registerDiscord(app, discordFetch);
   registerBoard(app);
+  registerCodex(app);
   registerContent(app);
   registerSettings(app);
   registerTags(app);
