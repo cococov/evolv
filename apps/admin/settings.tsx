@@ -1,3 +1,4 @@
+import { CodexSettings } from "./codex.tsx";
 import { EmbedSettings } from "./embed.tsx";
 import { tr } from "./i18n.ts";
 import React, { useState } from "react";
@@ -247,6 +248,7 @@ export function SettingsView({
           </form>
           <div>
             <EmbedSettings settings={s} projectKey={project.key} />
+            <CodexSettings {...{ call, project }} />
             <section className="settings-form">
               <h2>{tr("Etiquetas")}</h2>
               {data.tags.map((tag) => (

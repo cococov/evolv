@@ -295,6 +295,20 @@ export function CardEditor({
             </p>
           )}
           <div className="dialog-actions">
+            {card && board.codexRepository && (
+              <a
+                className="secondary"
+                href={
+                  "codex://new?" +
+                  new URLSearchParams({
+                    originUrl: board.codexRepository,
+                    prompt: `Usa la skill evolv para consultar e implementar la tarjeta ${cardCode(project, card)} en este repositorio. Ejecuta las pruebas pertinentes y deja los cambios para revisión.`,
+                  })
+                }
+              >
+                {tr("Desarrollar con Codex")}
+              </a>
+            )}
             {card && editable && (
               <button
                 type="button"

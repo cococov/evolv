@@ -1,4 +1,18 @@
 const english: Record<string, string> = {
+  "Repositorio Git de Codex": "Codex Git repository",
+  "Guardar repositorio": "Save repository",
+  "Credencial de Codex": "Codex credential",
+  "Guárdala fuera de Git. Solo se muestra una vez.":
+    "Keep it out of Git. It is shown once.",
+  "Lectura y escritura": "Read and write",
+  "Solo lectura": "Read only",
+  "¿Revocar esta credencial de Codex?": "Revoke this Codex credential?",
+  "Nombre de la credencial": "Credential name",
+  "Permitir crear y mover tarjetas": "Allow creating and moving cards",
+  "Generar credencial de Codex": "Generate Codex credential",
+  "Desarrollar con Codex": "Develop with Codex",
+  "Usa una URL Git HTTPS o SSH sin credenciales.":
+    "Use an HTTPS or SSH Git URL without credentials.",
   "Bloquear comentarios del usuario": "Block user comments",
   "Desbloquear comentarios del usuario": "Unblock user comments",
   "En validación": "In validation",

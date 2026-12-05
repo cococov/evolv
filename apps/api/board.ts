@@ -10,6 +10,7 @@ async function snapshot(
   db: PoolClient,
   project: string,
   version: number,
+  codexRepository: string | null,
 ): Promise<Board> {
   const columns = await db.query(
     "SELECT id,title,color FROM board_columns WHERE project=$1 ORDER BY position",
@@ -26,6 +27,7 @@ async function snapshot(
   );
   return {
     version,
+    ...(codexRepository ? { codexRepository } : {}),
     columns: columns.rows,
     cards: cards.rows,
     members: members.rows,
@@ -209,6 +211,36 @@ async function applyChange(
   }
 }
 
+export async function changeBoard(
+  db: PoolClient,
+  project: string,
+  command: Change,
+  requestsEnabled: boolean,
+  actor: string,
+  source: "board" | "codex" = "board",
+): Promise<number> {
+  const version = await db.query(
+    "UPDATE projects SET board_version=board_version+1 WHERE key=$1 AND board_version=$2 RETURNING board_version",
+    [project, command.version],
+  );
+  if (!version.rowCount)
+    throw fail(
+      409,
+      "El tablero cambió. Revisa la versión actual antes de volver a guardar.",
+    );
+  await applyChange(db, project, command, requestsEnabled);
+  await db.query(
+    "INSERT INTO audit(project,admin,action,resource) VALUES($1,$2,$3,$4)",
+    [
+      project,
+      actor,
+      source + "." + command.type,
+      "id" in command ? command.id : null,
+    ],
+  );
+  return version.rows[0].board_version;
+}
+
 export function registerBoard(app: FastifyInstance) {
   const path = "/v1/admin/projects/:project/board";
   const schema = {
@@ -221,7 +253,12 @@ export function registerBoard(app: FastifyInstance) {
       const { project } = r.params as typeof params.static;
       const access = await projectAccess(r, project, false, db);
       if (!access.scope.kanban) throw fail(403, "Kanban deshabilitado.");
-      return snapshot(db, project, access.scope.board_version);
+      return snapshot(
+        db,
+        project,
+        access.scope.board_version,
+        access.scope.codex_repository,
+      );
     }),
   );
   app.post(
@@ -233,26 +270,14 @@ export function registerBoard(app: FastifyInstance) {
         const access = await projectAccess(r, project, true, db);
         if (!access.scope.kanban) throw fail(403, "Kanban deshabilitado.");
         const command = r.body as Change;
-        const version = await db.query(
-          "UPDATE projects SET board_version=board_version+1 WHERE key=$1 AND board_version=$2 RETURNING board_version",
-          [project, command.version],
+        const version = await changeBoard(
+          db,
+          project,
+          command,
+          access.requests,
+          access.actor.id,
         );
-        if (!version.rowCount)
-          throw fail(
-            409,
-            "El tablero cambió. Revisa la versión actual antes de volver a guardar.",
-          );
-        await applyChange(db, project, command, access.requests);
-        await db.query(
-          "INSERT INTO audit(project,admin,action,resource) VALUES($1,$2,$3,$4)",
-          [
-            project,
-            access.actor.id,
-            "board." + command.type,
-            "id" in command ? command.id : null,
-          ],
-        );
-        return snapshot(db, project, version.rows[0].board_version);
+        return snapshot(db, project, version, access.scope.codex_repository);
       }),
   );
 }

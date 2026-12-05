@@ -1791,3 +1791,205 @@ test("discussion access, staff replies and comment blocks follow the project's i
     [staffReply.body],
   );
 });
+
+test("Codex scopes board operations to the project, credential and board version", async () => {
+  const request = (
+    method: HTTPMethods,
+    path: string,
+    access?: string,
+    payload?: object,
+  ) => req(method, path, access, payload, "192.0.2.11");
+  const project = "codex-alpha",
+    other = "codex-beta";
+  for (const key of [project, other])
+    await pool.query("INSERT INTO projects(key,name,origin) VALUES($1,$1,$2)", [
+      key,
+      "https://" + key + ".example.org",
+    ]);
+  await pool.query(
+    "INSERT INTO members(project,admin,role) SELECT $1,id,'reader' FROM admins WHERE discord_id=$2",
+    [project, readerId],
+  );
+
+  const adminPath = "/v1/admin/projects/" + project;
+  const credentialPath = adminPath + "/codex-credentials";
+  const repositoryPath = adminPath + "/codex-repository";
+  const base = "/v1/codex/projects/" + project;
+  const otherBase = "/v1/codex/projects/" + other;
+  const repository = "git@git.example.org:demo/alpha.git";
+  const invalidRemote = new URL("https://git.example.org/repo.git");
+  invalidRemote.username = "demo";
+  invalidRemote.password = "private";
+  assert.equal(
+    (
+      await request("PUT", repositoryPath, owner, {
+        repository: invalidRemote.href,
+      })
+    ).statusCode,
+    400,
+  );
+  assert.equal(
+    (await request("PUT", repositoryPath, reader, { repository })).statusCode,
+    403,
+  );
+  assert.equal(
+    (await request("PUT", repositoryPath, owner, { repository })).statusCode,
+    200,
+  );
+  assert.equal(
+    (await request("GET", adminPath + "/board", reader)).json().codexRepository,
+    repository,
+  );
+  assert.equal(
+    (
+      await request("POST", credentialPath, reader, {
+        name: "Demo",
+        canWrite: true,
+      })
+    ).statusCode,
+    403,
+  );
+
+  async function issue(canWrite: boolean) {
+    const result = await request("POST", credentialPath, owner, {
+      name: "Demo",
+      canWrite,
+    });
+    assert.equal(result.statusCode, 201, result.body);
+    assert.equal(result.headers["cache-control"], "no-store");
+    return result.json() as { id: string; credential: string };
+  }
+  const writer = await issue(true);
+  const readonly = await issue(false);
+  const listed = (await request("GET", credentialPath, owner)).json();
+  assert.equal(listed.length, 2);
+  assert.ok(
+    listed.every(
+      (entry: object) => !("credential" in entry) && !("digest" in entry),
+    ),
+  );
+
+  const board = (
+    await request("GET", base + "/board", readonly.credential)
+  ).json();
+  assert.equal(board.cards.length, 0);
+  assert.equal(
+    (await request("GET", otherBase + "/board", writer.credential)).statusCode,
+    401,
+  );
+  assert.equal(
+    (await request("GET", base + "/board", integration.beta)).statusCode,
+    401,
+  );
+  assert.equal((await request("GET", base + "/board", owner)).statusCode, 401);
+  assert.equal(
+    (await request("GET", credentialPath, writer.credential)).statusCode,
+    401,
+  );
+
+  const initial = {
+    version: board.version,
+    columnId: board.columns[0].id,
+    title: "Probar el filtro",
+    description: "Filtrar por prioridad.",
+    priority: "high",
+  };
+  assert.equal(
+    (await request("POST", base + "/cards", readonly.credential, initial))
+      .statusCode,
+    403,
+  );
+  const create = await request(
+    "POST",
+    base + "/cards",
+    writer.credential,
+    initial,
+  );
+  assert.equal(create.statusCode, 201, create.body);
+  const { card, version } = create.json();
+  assert.equal(card.description, initial.description);
+  assert.equal(card.number, 1);
+  assert.ok(!("id" in card));
+  assert.deepEqual(
+    (await request("GET", base + "/cards/1", readonly.credential)).json(),
+    { card, version },
+  );
+  const overview = (
+    await request("GET", base + "/board", readonly.credential)
+  ).json();
+  assert.ok(!("description" in overview.cards[0]));
+  assert.ok(!("members" in overview));
+
+  const otherBoard = (
+    await request("GET", "/v1/admin/projects/" + other + "/board", owner)
+  ).json();
+  const move = base + "/cards/1/move";
+  assert.equal(
+    (
+      await request("POST", move, writer.credential, {
+        version,
+        columnId: otherBoard.columns[0].id,
+      })
+    ).statusCode,
+    404,
+  );
+  const changes = await Promise.all(
+    board.columns.slice(1, 3).map((column: { id: string }) =>
+      request("POST", move, writer.credential, {
+        version,
+        columnId: column.id,
+      }),
+    ),
+  );
+  assert.deepEqual(
+    changes.map((change) => change.statusCode).sort(),
+    [200, 409],
+  );
+  const panelBoard = (await request("GET", adminPath + "/board", owner)).json();
+  assert.equal(
+    panelBoard.cards[0].columnId,
+    changes.find((change) => change.statusCode === 200)?.json().card.columnId,
+  );
+  assert.equal(
+    (
+      await pool.query(
+        "SELECT FROM audit WHERE project=$1 AND action='codex.card.move'",
+        [project],
+      )
+    ).rowCount,
+    1,
+  );
+
+  assert.equal(
+    (
+      await request(
+        "DELETE",
+        "/v1/admin/projects/" + other + "/codex-credentials/" + writer.id,
+        owner,
+      )
+    ).statusCode,
+    204,
+  );
+  assert.equal(
+    (await request("GET", base + "/cards/1", writer.credential)).statusCode,
+    200,
+  );
+  assert.equal(
+    (await request("DELETE", credentialPath + "/" + writer.id, owner))
+      .statusCode,
+    204,
+  );
+  assert.equal(
+    (await request("GET", base + "/board", writer.credential)).statusCode,
+    401,
+  );
+  assert.equal(
+    (await request("GET", base + "/board", readonly.credential)).statusCode,
+    200,
+  );
+  await pool.query("UPDATE projects SET kanban=false WHERE key=$1", [project]);
+  assert.equal(
+    (await request("GET", base + "/board", readonly.credential)).statusCode,
+    403,
+  );
+});
