@@ -17,6 +17,8 @@ const paths = {
   chevron: "m7 10 5 5 5-5",
   logout: "M11 4H4v16h7 M9 12h12m-5-5 5 5-5 5",
   close: "m6 6 12 12 M18 6 6 18",
+  maximize: "M8 3H3v5 M16 3h5v5 M21 16v5h-5 M3 16v5h5",
+  minimize: "M3 8h5V3 M21 8h-5V3 M21 16h-5v5 M3 16h5v5",
   refresh: "M20 8a8 8 0 1 0 0 8 M20 3v5h-5",
   more: "M4 12h1 M11.5 12h1 M19 12h1",
   project: "m3 7 8-4 10 4-9 5z M3 7v10l9 5 9-5V7 M12 12v10",

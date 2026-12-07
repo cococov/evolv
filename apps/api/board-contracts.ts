@@ -38,6 +38,7 @@ export const workflowStage = T.Union([
   T.Null(),
 ]);
 export const workflowText = title(8000);
+const plan = T.Optional(T.String({ maxLength: workflowText.maxLength }));
 export type WorkflowStage = Static<typeof workflowStage>;
 const columnFields = {
   title: title(40),
@@ -51,6 +52,7 @@ export const change = T.Union([
       type: T.Literal("card.create"),
       version,
       ...cardFields,
+      plan,
       requestId: T.Optional(uuid),
     },
     strict,
@@ -61,6 +63,7 @@ export const change = T.Union([
       version,
       id: uuid,
       ...cardFields,
+      plan,
       beforeId: nullableId,
     },
     strict,

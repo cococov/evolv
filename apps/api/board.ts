@@ -144,10 +144,7 @@ async function saveWorkflowText(
         400,
         "La tarjeta debe estar en Refinamiento para guardar el plan.",
       );
-    await db.query(
-      "UPDATE board_cards SET implementation_plan=$3,plan_approved=false,implementation_result='' WHERE project=$1 AND id=$2",
-      [project, card.id, text],
-    );
+    await writePlan(db, project, card.id, text);
     return;
   }
   if (card.stage !== "in_progress" || !card.planApproved)
@@ -170,6 +167,18 @@ async function saveWorkflowText(
   });
 }
 
+async function writePlan(
+  db: PoolClient,
+  project: string,
+  id: string,
+  plan: string,
+) {
+  await db.query(
+    "UPDATE board_cards SET implementation_plan=$3,plan_approved=false,implementation_result='' WHERE project=$1 AND id=$2",
+    [project, id, plan],
+  );
+}
+
 async function applyChange(
   db: PoolClient,
   project: string,
@@ -186,6 +195,15 @@ async function applyChange(
     if (!column.rowCount) throw fail(404, "No se encontró la columna.");
     target = column.rows[0].workflow_stage;
   }
+  if (
+    "plan" in command &&
+    command.plan !== undefined &&
+    target !== "refinement"
+  )
+    throw fail(
+      400,
+      "La tarjeta debe estar en Refinamiento para guardar el plan.",
+    );
   if ("assignee" in command && command.assignee !== null) {
     const member = await db.query(
       "SELECT FROM members WHERE project=$1 AND admin=$2 FOR KEY SHARE",
@@ -234,8 +252,8 @@ async function applyChange(
         [project],
       );
       await db.query(
-        `INSERT INTO board_cards(project,id,number,column_id,position,title,description,priority,assignee,request_id,tags,public_title)
-        SELECT $1,gen_random_uuid(),$3,$2,coalesce(max(position),0)+1,$4,$5,$6,$7,$8,$9,$10 FROM board_cards WHERE project=$1 AND column_id=$2`,
+        `INSERT INTO board_cards(project,id,number,column_id,position,title,description,priority,assignee,request_id,tags,public_title,implementation_plan)
+        SELECT $1,gen_random_uuid(),$3,$2,coalesce(max(position),0)+1,$4,$5,$6,$7,$8,$9,$10,$11 FROM board_cards WHERE project=$1 AND column_id=$2`,
         [
           project,
           command.columnId,
@@ -247,6 +265,7 @@ async function applyChange(
           command.requestId ?? null,
           await saveUsedTags(db, project, command.tags ?? []),
           command.publicTitle?.trim() || null,
+          command.plan?.trim() ?? "",
         ],
       );
       break;
@@ -280,6 +299,8 @@ async function applyChange(
           source,
         );
       await moveCard(db, project, command);
+      if (command.plan !== undefined)
+        await writePlan(db, project, command.id, command.plan.trim());
       break;
     }
     case "card.move": {
