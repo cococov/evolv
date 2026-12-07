@@ -116,10 +116,36 @@ try {
   await panel
     .getByRole("button", { name: "Nueva tarjeta", exact: true })
     .click();
-  await panel.getByLabel("Título", { exact: true }).fill("Verificar tablero");
-  await panel
-    .getByLabel("Descripción", { exact: true })
-    .fill("Detalle interno de prueba");
+  const cardDialog = panel.getByRole("dialog");
+  const descriptionInput = cardDialog.getByLabel("Descripción", {
+    exact: true,
+  });
+  await cardDialog
+    .getByLabel("Título", { exact: true })
+    .fill("Verificar tablero");
+  await descriptionInput.fill("Detalle interno de prueba");
+  await descriptionInput.selectText();
+  await cardDialog.getByRole("button", { name: "Negrita" }).click();
+  await expect(descriptionInput).toHaveValue("**Detalle interno de prueba**");
+  await cardDialog.getByRole("button", { name: "Vista previa" }).click();
+  await expect(cardDialog.locator("strong")).toHaveText(
+    "Detalle interno de prueba",
+  );
+  await cardDialog.getByRole("button", { name: "Pantalla completa" }).click();
+  await expect(cardDialog).toHaveCSS(
+    "width",
+    (await panel.evaluate(() => innerWidth)) + "px",
+  );
+  await expect(cardDialog).toHaveCSS(
+    "height",
+    (await panel.evaluate(() => innerHeight)) + "px",
+  );
+  await expect(cardDialog.locator("strong")).toHaveText(
+    "Detalle interno de prueba",
+  );
+  await cardDialog.getByRole("button", { name: "Volver al modal" }).click();
+  await cardDialog.getByRole("button", { name: "Editar", exact: true }).click();
+  await expect(descriptionInput).toHaveValue("**Detalle interno de prueba**");
   await panel
     .getByLabel("Título para el tablero compartido", { exact: true })
     .fill("Una mejora para todos");
@@ -216,6 +242,12 @@ try {
   await expect(filterSearch).toBeHidden();
   await area.getByRole("button", { name: /Verificar tablero/ }).focus();
   await panel.keyboard.press("Enter");
+  await expect(descriptionInput).toHaveValue("**Detalle interno de prueba**");
+  await cardDialog.getByRole("button", { name: "Pantalla completa" }).click();
+  await expect(cardDialog).toHaveCSS("width", "390px");
+  await expect(
+    cardDialog.getByRole("button", { name: "Guardar cambios" }),
+  ).toBeInViewport();
   await accessibility(panel, "Detalle de tarjeta en móvil");
   await panel
     .getByRole("combobox", { name: "Columna", exact: true })
@@ -594,6 +626,28 @@ try {
   });
   await expect(planningLink).toHaveAttribute("href", /^codex:\/\/new\?/);
   await expect(panel.getByText(saved.card.plan, { exact: true })).toBeVisible();
+  const planField = cardDialog
+    .locator(".markdown-field")
+    .filter({ hasText: "Plan de implementación" });
+  const planInput = planField.getByLabel("Plan de implementación", {
+    exact: true,
+  });
+  await planField.getByRole("button", { name: "Editar", exact: true }).click();
+  const revisedPlan =
+    "## Entrega\n\n1. Agregar el filtro\n2. Ejecutar las pruebas";
+  await planInput.fill(revisedPlan);
+  await planField.getByRole("button", { name: "Vista previa" }).click();
+  await expect(
+    planField.getByRole("heading", { name: "Entrega" }),
+  ).toBeVisible();
+  await expect(planField.getByRole("listitem")).toHaveCount(2);
+  await cardDialog.getByRole("button", { name: "Guardar cambios" }).click();
+  await expect(cardDialog).toHaveCount(0);
+  await openTask();
+  await expect(
+    planField.getByRole("heading", { name: "Entrega" }),
+  ).toBeVisible();
+
   await panel
     .getByRole("button", { name: "Aprobar plan y pasar a En curso" })
     .click();
@@ -603,6 +657,14 @@ try {
     panel.getByRole("link", { name: "Desarrollar con Codex" }),
   ).toBeVisible();
   const approvedBoard = await (await panel.request.get(boardPath)).json();
+  const approvedCard = approvedBoard.cards.find(
+    (item: { id: string }) => item.id === task.id,
+  );
+  expect(approvedCard.plan).toBe(revisedPlan);
+  expect(approvedCard.planApproved).toBe(true);
+  await expect(
+    planField.getByRole("button", { name: "Editar", exact: true }),
+  ).toHaveCount(0);
   const completed = command(
     "result",
     approvedBoard.version,

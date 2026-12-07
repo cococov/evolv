@@ -2082,6 +2082,19 @@ test("Project workflow uses stable stages and sends an approved Codex result to 
     if (status === 200) board = response;
   }
   await change({ type: "card.create", ...personal });
+  const markdownPlan = "## Implementación\n\n- Verificar el tablero";
+  await change({ type: "card.create", ...personal, plan: markdownPlan }, 400);
+  await change({
+    type: "card.create",
+    ...personal,
+    columnId: refinement.id,
+    title: "Tarjeta con plan manual",
+    plan: markdownPlan,
+  });
+  assert.equal(
+    board.cards.find((card) => card.title === "Tarjeta con plan manual")?.plan,
+    markdownPlan,
+  );
   await change({
     type: "card.create",
     ...personal,
@@ -2129,6 +2142,18 @@ test("Project workflow uses stable stages and sends an approved Codex result to 
   assert.equal(await currentDevelopment(suggestion.id), "in_progress");
   card = board.cards.find((item) => item.id === card.id)!;
   assert.equal(card.planApproved, true);
+  await change(
+    {
+      type: "card.update",
+      id: card.id,
+      ...personal,
+      columnId: active.id,
+      title: card.title,
+      plan: markdownPlan,
+      beforeId: null,
+    },
+    400,
+  );
   await change({
     type: "card.update",
     id: card.id,

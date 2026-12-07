@@ -8,6 +8,7 @@ import type {
   WorkflowStage,
 } from "../api/board-contracts.ts";
 import { Icon } from "./icons.tsx";
+import { MarkdownField } from "./markdown.tsx";
 import { TagPicker } from "./tags.tsx";
 export type Command = Change extends infer C
   ? C extends Change
@@ -46,12 +47,16 @@ export function Modal({
   close,
   busy,
   error,
+  className,
+  headerAction,
   children,
 }: {
   title: string;
   close: () => void;
   busy: boolean;
   error: string;
+  className?: string;
+  headerAction?: ReactNode;
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -63,6 +68,7 @@ export function Modal({
   return (
     <dialog
       ref={ref}
+      className={className}
       aria-labelledby="dialog-title"
       onCancel={(e) => {
         e.preventDefault();
@@ -71,15 +77,18 @@ export function Modal({
     >
       <div className="dialog-head">
         <h2 id="dialog-title">{title}</h2>
-        <button
-          type="button"
-          className="icon-button"
-          aria-label={tr("Cerrar")}
-          disabled={busy}
-          onClick={close}
-        >
-          <Icon name="close" />
-        </button>
+        <div className="dialog-head-actions">
+          {headerAction}
+          <button
+            type="button"
+            className="icon-button"
+            aria-label={tr("Cerrar")}
+            disabled={busy}
+            onClick={close}
+          >
+            <Icon name="close" />
+          </button>
+        </div>
       </div>
       {error && (
         <p role="alert" className="notice error">
@@ -133,6 +142,8 @@ export function CardEditor({
       : "",
   );
   const [deleting, setDeleting] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const [plan, setPlan] = useState(card?.plan ?? "");
   const choices = board.cards.filter(
     (c) => c.columnId === column && c.id !== card?.id,
   );
@@ -140,6 +151,16 @@ export function CardEditor({
   const managed = board.columns.some((lane) => lane.stage === "refinement");
   const active = board.columns.find((lane) => lane.stage === "in_progress");
   const planning = stage === "refinement";
+  const planEditable =
+    editable &&
+    board.columns.some(
+      (lane) => lane.id === column && lane.stage === "refinement",
+    );
+  const planChanged = plan.trim() !== (card?.plan ?? "");
+  const planBlocksMove = planChanged && !planEditable;
+  const expandLabel = expanded
+    ? tr("Volver al modal")
+    : tr("Pantalla completa");
   const canDevelop =
     !managed || (stage === "in_progress" && card?.planApproved);
   return (
@@ -152,6 +173,25 @@ export function CardEditor({
             : tr("Nueva tarjeta")
       }
       {...{ close, busy, error }}
+      className={
+        deleting
+          ? undefined
+          : expanded
+            ? "card-dialog card-dialog-expanded"
+            : "card-dialog"
+      }
+      headerAction={
+        !deleting && (
+          <button
+            type="button"
+            className="card-expand"
+            onClick={() => setExpanded(!expanded)}
+          >
+            <Icon name={expanded ? "minimize" : "maximize"} size={16} />
+            {expandLabel}
+          </button>
+        )
+      }
     >
       {deleting && card ? (
         <>
@@ -175,9 +215,10 @@ export function CardEditor({
         </>
       ) : (
         <form
+          className="card-form"
           onSubmit={(e) => {
             e.preventDefault();
-            if (!editable || !title.trim()) return;
+            if (!editable || !title.trim() || planBlocksMove) return;
             const fields = {
               tags,
               publicTitle,
@@ -186,6 +227,7 @@ export function CardEditor({
               priority,
               assignee: assignee || null,
               columnId: column,
+              ...(planChanged && planEditable ? { plan } : {}),
             };
             void save(
               card
@@ -203,129 +245,159 @@ export function CardEditor({
             );
           }}
         >
-          <fieldset disabled={!editable || busy}>
-            <label>
-              {tr("Título")}
-              <input
-                autoFocus
-                required
-                maxLength={120}
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                placeholder={tr("Nombre de la tarjeta")}
-              />
-            </label>
-            <label>
-              {tr("Descripción")}
-              <textarea
-                rows={3}
-                maxLength={3000}
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                placeholder={
-                  editable ? tr("Añade los detalles de la tarea") : ""
-                }
-              />
-            </label>
-            <div className="form-pair">
-              <label>
-                {tr("Prioridad")}
-                <select
-                  value={priority}
-                  onChange={(e) =>
-                    setPriority(e.target.value as Card["priority"])
-                  }
+          <div className="card-form-body">
+            <div className="card-form-grid">
+              <div className="card-content">
+                <fieldset
+                  className="card-title-field"
+                  disabled={!editable || busy}
                 >
-                  {Object.entries(priorities).map(([value, name]) => (
-                    <option key={value} value={value}>
-                      {name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                {tr("Responsable")}
-                <select
-                  value={assignee}
-                  onChange={(e) => setAssignee(e.target.value)}
-                >
-                  <option value="">{tr("Sin asignar")}</option>
-                  {board.members.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
-            <div className="form-pair">
-              <label>
-                {tr("Columna")}
-                <select
-                  value={column}
-                  onChange={(e) => {
-                    setColumn(e.target.value);
-                    setBefore("");
-                  }}
-                >
-                  {board.columns.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.title}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              {card && (
+                  <label>
+                    {tr("Título")}
+                    <input
+                      autoFocus
+                      required
+                      maxLength={120}
+                      value={title}
+                      onChange={(e) => setTitle(e.target.value)}
+                      placeholder={tr("Nombre de la tarjeta")}
+                    />
+                  </label>
+                </fieldset>
+                <MarkdownField
+                  label={tr("Descripción")}
+                  value={description}
+                  change={setDescription}
+                  editable={editable}
+                  busy={busy}
+                  maxLength={3000}
+                  rows={7}
+                  placeholder={tr("Añade los detalles de la tarea")}
+                />
+                {(planEditable || card?.plan || planBlocksMove) && (
+                  <MarkdownField
+                    label={tr("Plan de implementación")}
+                    value={plan}
+                    change={setPlan}
+                    editable={planEditable}
+                    busy={busy}
+                    maxLength={8000}
+                    rows={12}
+                    placeholder={tr("Añade los pasos de implementación")}
+                    previewFirst={Boolean(card?.plan)}
+                  />
+                )}
+                {card?.result && (
+                  <section className="card-workflow">
+                    <h3>{tr("Resultado para revisión")}</h3>
+                    <pre>{card.result}</pre>
+                  </section>
+                )}
+              </div>
+              <fieldset className="card-metadata" disabled={!editable || busy}>
+                <h3>{tr("Detalles de la tarjeta")}</h3>
+                <div className="card-metadata-pair">
+                  <label>
+                    {tr("Prioridad")}
+                    <select
+                      value={priority}
+                      onChange={(e) =>
+                        setPriority(e.target.value as Card["priority"])
+                      }
+                    >
+                      {Object.entries(priorities).map(([value, name]) => (
+                        <option key={value} value={value}>
+                          {name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    {tr("Responsable")}
+                    <select
+                      value={assignee}
+                      onChange={(e) => setAssignee(e.target.value)}
+                    >
+                      <option value="">{tr("Sin asignar")}</option>
+                      {board.members.map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
                 <label>
-                  {tr("Posición")}
+                  {tr("Columna")}
                   <select
-                    value={before}
-                    onChange={(e) => setBefore(e.target.value)}
+                    value={column}
+                    onChange={(e) => {
+                      setColumn(e.target.value);
+                      setBefore("");
+                    }}
                   >
-                    <option value="">{tr("Al final")}</option>
-                    {choices.map((c) => (
+                    {board.columns.map((c) => (
                       <option key={c.id} value={c.id}>
-                        {tr("Antes de") + " "}
                         {c.title}
                       </option>
                     ))}
                   </select>
                 </label>
-              )}
+                {card && (
+                  <label>
+                    {tr("Posición")}
+                    <select
+                      value={before}
+                      onChange={(e) => setBefore(e.target.value)}
+                    >
+                      <option value="">{tr("Al final")}</option>
+                      {choices.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {tr("Antes de") + " "}
+                          {c.title}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+                <TagPicker
+                  catalog={board.tags}
+                  selected={tags}
+                  change={setTags}
+                  editable={editable}
+                />
+                <div>
+                  <label>
+                    {tr("Título para el tablero compartido")}
+                    <input
+                      value={publicTitle}
+                      maxLength={120}
+                      aria-describedby="card-public-title-hint"
+                      onChange={(e) => setPublicTitle(e.target.value)}
+                    />
+                  </label>
+                  <small
+                    className="card-field-hint"
+                    id="card-public-title-hint"
+                  >
+                    {tr("Deja en blanco para mantenerla privada")}
+                  </small>
+                </div>
+                {(source || card?.requestId) && (
+                  <p className="source-note">
+                    <Icon name="link" size={15} />
+                    {" " + tr("Vinculada a una solicitud aprobada")}
+                  </p>
+                )}
+              </fieldset>
             </div>
-            <TagPicker
-              catalog={board.tags}
-              selected={tags}
-              change={setTags}
-              editable={editable}
-            />
-            <label>
-              {tr("Título para el tablero compartido")}
-              <input
-                value={publicTitle}
-                maxLength={120}
-                placeholder={tr("Deja en blanco para mantenerla privada")}
-                onChange={(e) => setPublicTitle(e.target.value)}
-              />
-            </label>
-          </fieldset>
-          {(source || card?.requestId) && (
-            <p className="source-note">
-              <Icon name="link" size={15} />
-              {" " + tr("Vinculada a una solicitud aprobada")}
+          </div>
+          {planBlocksMove && (
+            <p role="status" className="card-plan-notice">
+              {tr(
+                "Vuelve a seleccionar Refinamiento y guarda el plan antes de mover la tarjeta.",
+              )}
             </p>
-          )}
-          {card?.plan && (
-            <section className="card-workflow">
-              <h3>{tr("Plan de implementación")}</h3>
-              <pre>{card.plan}</pre>
-            </section>
-          )}
-          {card?.result && (
-            <section className="card-workflow">
-              <h3>{tr("Resultado para revisión")}</h3>
-              <pre>{card.result}</pre>
-            </section>
           )}
           <div className="dialog-actions">
             {card && board.codexRepository && (planning || canDevelop) && (
@@ -354,12 +426,15 @@ export function CardEditor({
                   const unchanged =
                     title === card.title &&
                     description === card.description &&
+                    !planChanged &&
                     JSON.stringify(tags) === JSON.stringify(card.tags ?? []);
                   if (!unchanged) {
                     alert(
-                      tr(
-                        "Guarda los cambios de la tarjeta y vuelve a planificar antes de aprobar.",
-                      ),
+                      planChanged
+                        ? tr("Guarda el plan antes de aprobarlo.")
+                        : tr(
+                            "Guarda los cambios de la tarjeta y vuelve a planificar antes de aprobar.",
+                          ),
                     );
                     return;
                   }
@@ -389,7 +464,10 @@ export function CardEditor({
               {editable ? tr("Cancelar") : tr("Cerrar detalle")}
             </button>
             {editable && (
-              <button className="primary" disabled={!title.trim() || busy}>
+              <button
+                className="primary"
+                disabled={!title.trim() || busy || planBlocksMove}
+              >
                 {busy
                   ? tr("Guardando…")
                   : card

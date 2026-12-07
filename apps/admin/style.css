@@ -1341,3 +1341,284 @@ dialog textarea {
   border-radius: 9px;
   padding: 12px;
 }
+
+.dialog-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.card-dialog[open] {
+  display: flex;
+  flex-direction: column;
+  width: min(1060px, calc(100% - 32px));
+  max-width: none;
+  padding: 0;
+  overflow: hidden;
+}
+
+.card-dialog-expanded[open] {
+  width: 100%;
+  height: 100dvh;
+  max-height: none;
+  border: 0;
+  border-radius: 0;
+}
+
+.card-dialog .dialog-head {
+  flex-shrink: 0;
+  margin: 0;
+  padding: 14px clamp(16px, 3vw, 32px);
+  border-bottom: 1px solid var(--line);
+}
+
+.card-dialog .dialog-head h2 {
+  font-size: 19px;
+  overflow-wrap: anywhere;
+}
+
+.card-expand {
+  color: var(--accent);
+  background: var(--tint);
+  gap: 7px;
+}
+
+.card-dialog > .notice {
+  margin: 10px clamp(16px, 3vw, 32px) 0;
+}
+
+.card-form {
+  min-height: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.card-form-body {
+  overflow: auto;
+  overscroll-behavior: contain;
+  flex: 1;
+  min-height: 0;
+  padding: 24px clamp(16px, 3vw, 32px);
+}
+
+.card-form-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(245px, 30%);
+  align-items: start;
+  gap: clamp(20px, 3vw, 32px);
+  max-width: 1280px;
+  margin-inline: auto;
+}
+
+.card-content {
+  display: grid;
+  gap: 22px;
+  min-width: 0;
+}
+
+.card-dialog .card-title-field input {
+  font-size: 18px;
+  font-weight: 650;
+  padding: 11px 12px;
+}
+
+.card-metadata {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--lane);
+  padding: 16px;
+}
+
+.card-metadata h3,
+.card-workflow h3 {
+  font-size: 15px;
+  margin: 0;
+}
+
+.card-metadata-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+  gap: 10px;
+}
+
+.card-metadata select {
+  text-overflow: ellipsis;
+}
+
+.card-field-hint {
+  display: block;
+  margin-top: 5px;
+  color: var(--muted);
+}
+
+.card-metadata .source-note {
+  margin: 0;
+}
+
+.card-dialog .dialog-actions {
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  margin: 0;
+  padding: 12px clamp(16px, 3vw, 32px);
+  border-color: var(--line);
+}
+
+.card-plan-notice {
+  margin: 0;
+  padding: 8px clamp(16px, 3vw, 32px);
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.markdown-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 7px;
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.markdown-modes,
+.markdown-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+}
+
+.markdown-modes button,
+.markdown-tools button {
+  min-height: 32px;
+  background: transparent;
+}
+
+.markdown-modes button[aria-pressed="true"] {
+  color: var(--accent);
+  background: var(--tint);
+  border-color: var(--line);
+}
+
+.markdown-surface {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--paper);
+}
+
+.markdown-tools {
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--line);
+  border-radius: 10px 10px 0 0;
+  background: var(--lane);
+}
+
+.markdown-tools button {
+  min-width: 33px;
+  padding: 3px 7px;
+  justify-content: center;
+  font-family: ui-monospace, monospace;
+}
+
+.card-dialog .markdown-surface textarea,
+.markdown-preview {
+  display: block;
+  padding: 12px 14px;
+  font-size: 15px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.card-dialog .markdown-surface textarea {
+  min-height: calc(var(--markdown-rows) * 1.45em + 26px);
+  border: 0;
+  border-radius: 0 0 10px 10px;
+  background: transparent;
+}
+
+.card-dialog-expanded .markdown-surface textarea {
+  min-height: max(26dvh, calc(var(--markdown-rows) * 1.45em + 26px));
+}
+
+.markdown-preview {
+  min-height: 4rem;
+  overflow-x: auto;
+}
+
+.markdown-preview > :first-child {
+  margin-top: 0;
+}
+
+.markdown-preview > :last-child {
+  margin-bottom: 0;
+}
+
+.markdown-preview h1,
+.markdown-preview h2,
+.markdown-preview h3 {
+  line-height: 1.25;
+}
+
+.markdown-preview a {
+  color: var(--accent);
+}
+
+.markdown-preview p {
+  white-space: pre-line;
+}
+
+.markdown-preview pre,
+.markdown-preview :not(pre) > code,
+.markdown-preview th {
+  background: var(--lane);
+}
+
+.markdown-preview pre {
+  padding: 10px;
+  border-radius: 6px;
+  white-space: pre-wrap;
+}
+
+.markdown-preview blockquote {
+  margin-inline: 0;
+  padding-inline-start: 12px;
+  border-inline-start: 3px solid var(--line);
+  color: var(--muted);
+}
+
+.markdown-preview table {
+  border-collapse: collapse;
+}
+
+.markdown-preview th,
+.markdown-preview td {
+  border: 1px solid var(--line);
+  padding: 5px 8px;
+}
+
+.markdown-empty {
+  color: var(--muted);
+}
+
+@media (max-width: 740px) {
+  .card-form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .card-form-body {
+    padding-block: 16px;
+  }
+}
+
+@media (max-width: 420px) {
+  .card-dialog[open]:not(.card-dialog-expanded) {
+    width: calc(100% - 16px);
+  }
+
+  .card-dialog .dialog-head,
+  .card-dialog .dialog-actions {
+    padding-inline: 10px;
+  }
+}
