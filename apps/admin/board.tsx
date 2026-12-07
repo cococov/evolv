@@ -133,7 +133,7 @@ export function Kanban({
         ).includes(needle)),
   );
   const filtered = Boolean(needle || priority || tags.size);
-  const canDrag = editable && !busy && !filtered;
+  const canDrag = editable && !busy;
   function resetDrag() {
     setDragged(null);
     setTarget(null);

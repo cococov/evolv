@@ -224,12 +224,19 @@ try {
   await expect(panel.getByText("Verificar tablero")).toHaveCount(0);
   await accessibility(panel, "Vista previa pública");
   await panel.getByRole("link", { name: "Volver al tablero" }).click();
+  await tagFilter.click();
+  await catalogTag.check();
+  await catalogTag.press("Escape");
+  await expect(panel.locator(".task-card")).toHaveCount(1);
+  await expect(area.locator(".task-card")).toHaveCount(0);
   await panel
     .getByRole("button", { name: /Verificar tablero/ })
     .dragTo(area.getByRole("button", { name: "Añadir tarjeta" }));
   await expect(
     area.getByRole("button", { name: /Verificar tablero/ }),
   ).toBeVisible();
+  await expect(tagFilter).toHaveText("Etiquetas (1)");
+  await expect(panel.locator(".task-card")).toHaveCount(1);
   await panel.reload();
   await expect(
     area.getByRole("button", { name: /Verificar tablero/ }),
