@@ -2013,6 +2013,243 @@ test("Codex scopes board operations to the project, credential and board version
   );
 });
 
+test("Private development and deployment dependencies follow the live project graph", async () => {
+  type Board = import("../apps/api/board-contracts.ts").Board;
+  const project = "demo-links";
+  const panel = "/v1/admin/projects/" + project;
+  const api = "/v1/codex/projects/" + project;
+  const path = panel + "/board";
+  const request = (
+    method: HTTPMethods,
+    url: string,
+    auth: string,
+    data?: object,
+  ) => req(method, url, auth, data, "192.0.2.27");
+  await pool.query(
+    "INSERT INTO projects(key,name,origin,board_shared,public_read) VALUES ($1,'Demo Links','https://links.example.org',true,true)",
+    [project],
+  );
+  await pool.query(
+    "INSERT INTO members(project,admin,role) SELECT $1,id,'reader' FROM admins WHERE discord_id=$2",
+    [project, readerId],
+  );
+  const issue = async (canWrite: boolean) =>
+    (
+      await request("POST", panel + "/codex-credentials", owner, {
+        name: "Release demo",
+        canWrite,
+      })
+    ).json().credential as string;
+  const writer = await issue(true),
+    readonly = await issue(false);
+  const load = async () => (await request("GET", path, owner)).json() as Board;
+  let board = await load();
+  const lane = (stage: string) =>
+    board.columns.find((c) => c.stage === stage)!.id;
+  const find = (number: number) =>
+    board.cards.find((c) => c.number === number)!;
+  const change = async (command: object, expected = 200, auth = owner) => {
+    const result = await request("POST", path + "/changes", auth, {
+      version: board.version,
+      ...command,
+    });
+    assert.equal(result.statusCode, expected, result.body);
+    if (expected === 200) board = result.json();
+    else assert.deepEqual(await load(), board);
+  };
+  const move = (number: number, stage: string, expected = 200) =>
+    change(
+      {
+        type: "card.move",
+        id: find(number).id,
+        columnId: lane(stage),
+        beforeId: null,
+      },
+      expected,
+    );
+  const development = (number: number) => ({
+    id: find(number).id,
+    kind: "development",
+  });
+  const deployment = (number: number) => ({
+    id: find(number).id,
+    kind: "deployment",
+  });
+  const fields = {
+    description: "",
+    assignee: null,
+    priority: "medium",
+    columnId: lane("backlog"),
+  };
+  const edit = (number: number, requirements: object[]) => ({
+    type: "card.update",
+    ...fields,
+    id: find(number).id,
+    title: find(number).title,
+    beforeId: null,
+    requirements,
+  });
+  const create = { type: "card.create", ...fields, title: "Base privada" };
+  await change(create);
+  await change(
+    { ...create, columnId: lane("in_review"), requirements: [development(1)] },
+    400,
+  );
+  await change({
+    ...create,
+    title: "Intermedia",
+    requirements: [development(1)],
+  });
+  await change({
+    ...create,
+    title: "Final",
+    publicTitle: "Vista rápida",
+    requirements: [development(2), deployment(1)],
+  });
+  const foreign = (
+    await pool.query(
+      "SELECT id FROM board_cards WHERE project='legacy' LIMIT 1",
+    )
+  ).rows[0];
+  await change(edit(1, [{ id: foreign.id, kind: "development" }]), 400);
+  await change(edit(1, [development(1)]), 400);
+  await change(edit(2, [development(1), development(1)]), 400);
+  await change(edit(1, [deployment(3)]), 400);
+  await change(edit(2, []), 403, reader);
+  await change({ type: "card.delete", id: find(1).id }, 400);
+  await change(
+    { ...edit(2, [development(1)]), columnId: lane("in_review") },
+    400,
+  );
+  await move(2, "done", 400);
+  const publicBoard = await request(
+    "GET",
+    "/v1/projects/" + project + "/board",
+    "",
+  );
+  assert.equal(publicBoard.statusCode, 200, publicBoard.body);
+  assert.match(publicBoard.body, /Vista rápida/);
+  assert.doesNotMatch(
+    publicBoard.body,
+    /requirements|dependents|deployedRevision|Base privada/,
+  );
+  const summary = (await request("GET", api + "/board", readonly)).json() as {
+    cards: Array<{ number: number; dependents: object[] }>;
+  };
+  assert.deepEqual(summary.cards.find((c) => c.number === 1)?.dependents, [
+    { number: 2, kind: "development", pending: true },
+    { number: 3, kind: "deployment", pending: true },
+  ]);
+  const path3 = api + "/cards/3";
+  const codexMove = await request("POST", path3 + "/move", writer, {
+    version: board.version,
+    columnId: lane("in_progress"),
+  });
+  assert.equal(codexMove.statusCode, 400, codexMove.body);
+  await change({
+    type: "column.create",
+    title: "Descarte",
+    color: "slate",
+    stage: "discarded",
+  });
+  await move(1, "discarded");
+  await move(2, "in_progress", 400);
+  await move(1, "done");
+  await move(2, "done");
+  // A deployment-only requirement must not block development or review.
+  assert.deepEqual(
+    find(3).requirements.filter((r) => r.pending),
+    [{ ...deployment(1), pending: true }],
+  );
+  await change({
+    type: "column.create",
+    title: "Preparación",
+    color: "blue",
+    stage: "refinement",
+  });
+  await move(3, "refinement");
+  const note = async (action: string, expected = 200) => {
+    const response = await request("POST", path3 + "/" + action, writer, {
+      version: board.version,
+      text: "Entrega verificada",
+    });
+    assert.equal(response.statusCode, expected, response.body);
+    if (expected === 200) board = await load();
+    else assert.deepEqual(await load(), board);
+  };
+  await note("plan");
+  await move(3, "in_progress");
+  await move(1, "backlog");
+  assert.ok(find(3).requirements.every((r) => r.pending));
+  await note("result", 400);
+  await move(1, "in_review");
+  await move(1, "done");
+  await note("result");
+  await move(1, "backlog");
+  await note("close", 400);
+  await move(1, "in_review");
+  await move(1, "done");
+  await note("close");
+  const preflight = async (expected: number) => {
+    const result = await request("GET", path3 + "/deploy-check", readonly);
+    assert.equal(result.statusCode, expected, result.body);
+    if (expected === 200) assert.equal(result.json().version, board.version);
+  };
+  const confirm = async (
+    number: number,
+    expected: number,
+    access = writer,
+    version = board.version,
+  ) => {
+    const result = await request(
+      "POST",
+      api + "/cards/" + number + "/deployed",
+      access,
+      { version, revision: "build-72" },
+    );
+    assert.equal(result.statusCode, expected, result.body);
+    if (expected === 200) {
+      assert.equal(result.json().version, version + 1);
+      board = await load();
+      assert.equal(find(number).deployedRevision, "build-72");
+    } else assert.deepEqual(await load(), board);
+  };
+  await preflight(400);
+  await confirm(3, 400);
+  await confirm(1, 403, readonly);
+  await confirm(1, 401, integration.beta);
+  await confirm(1, 409, writer, board.version - 1);
+  await confirm(1, 200);
+  await preflight(200);
+  await confirm(3, 200);
+  await move(1, "in_review");
+  assert.equal(find(1).deployedRevision, null);
+  await move(1, "done");
+  await preflight(400);
+  assert.equal(
+    (await request("GET", path3, readonly))
+      .json()
+      .card.requirements.find(
+        (edge: { kind: string }) => edge.kind === "deployment",
+      ).pending,
+    true,
+  );
+  const race = await Promise.all(
+    [[], [development(1)]].map((requirements) =>
+      request("POST", path + "/changes", owner, {
+        version: board.version,
+        ...edit(2, requirements),
+      }),
+    ),
+  );
+  assert.deepEqual(race.map((r) => r.statusCode).sort(), [200, 409]);
+  board = await load();
+  await change(edit(3, []));
+  assert.equal(find(3).deployedRevision, null);
+  await change(edit(2, []));
+  await change({ type: "card.delete", id: find(1).id });
+});
+
 test("Codex records an approved result and closes the reviewed card with evidence", async () => {
   const project = "legacy";
   const panel = "/v1/admin/projects/" + project;

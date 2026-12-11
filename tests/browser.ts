@@ -685,6 +685,79 @@ try {
   ).toBeVisible();
   await accessibility(panel, "Resultado de Codex en revisión");
   await panel.getByRole("button", { name: "Cerrar", exact: true }).click();
+  const deploymentCheck = JSON.parse(
+    execFileSync(process.execPath, [cli, "deploy-check", String(task.number)], {
+      cwd: work,
+      encoding: "utf8",
+    }),
+  );
+  expect(deploymentCheck.version).toBe(completed.version);
+  const deployed = JSON.parse(
+    execFileSync(
+      process.execPath,
+      [
+        cli,
+        "deployed",
+        String(task.number),
+        String(deploymentCheck.version),
+        "build-44",
+      ],
+      { cwd: work, encoding: "utf8" },
+    ),
+  );
+  expect(deployed.revision).toBe("build-44");
+  await panel.reload();
+  await panel
+    .getByRole("button", { name: "Nueva tarjeta", exact: true })
+    .click();
+  const dependentTitle = "Verificar dependencias";
+  await cardDialog.getByLabel("Título", { exact: true }).fill(dependentTitle);
+  await cardDialog.getByText("Requisitos y dependientes").click();
+  const searchRequirement = cardDialog.getByRole("searchbox", {
+    name: "Buscar requisito",
+  });
+  await searchRequirement.fill("#" + task.number);
+  const resultButton = cardDialog.getByRole("button", {
+    name: new RegExp(cardTitle),
+  });
+  await resultButton.click();
+  await cardDialog.getByLabel("Tipo de requisito").selectOption("deployment");
+  await searchRequirement.fill(cardTitle);
+  await resultButton.click();
+  await expect(
+    cardDialog.getByText(/Despliegue · .* · Cumplido/),
+  ).toBeVisible();
+  await cardDialog.getByRole("button", { name: "Crear tarjeta" }).click();
+  const dependent = panel
+    .locator(".task-card")
+    .filter({ hasText: dependentTitle });
+  await expect(dependent).toContainText("Requisitos pendientes · 1");
+  await openTask();
+  await expect(cardDialog.getByText("Dependen de esta tarjeta")).toBeVisible();
+  await expect(cardDialog.getByText(new RegExp(dependentTitle))).toHaveCount(2);
+  await cardDialog.getByRole("button", { name: "Cerrar", exact: true }).click();
+  const inReview = panel.getByRole("region", {
+    name: "En revisión",
+    exact: true,
+  });
+  await dependent.dragTo(
+    inReview.getByRole("button", { name: "Añadir tarjeta" }),
+  );
+  await expect(panel.getByRole("alert")).toContainText(
+    "requisitos de desarrollo pendientes",
+  );
+  await expect(inReview.getByText(dependentTitle)).toHaveCount(0);
+  await dependent.click();
+  await cardDialog
+    .getByRole("button", { name: /Quitar requisito .* Desarrollo/ })
+    .click();
+  await cardDialog.getByRole("button", { name: "Guardar cambios" }).click();
+  await expect(dependent).not.toContainText("Requisitos pendientes");
+  await dependent.dragTo(
+    inReview.getByRole("button", { name: "Añadir tarjeta" }),
+  );
+  await expect(inReview.getByText(dependentTitle)).toBeVisible();
+  console.log("Verified prerequisites, drag guards and release confirmation");
   console.log("Verified Codex planning and review workflow");
   await panel.getByRole("button", { name: "Cerrar sesión" }).click();
   await expect(

@@ -5,10 +5,12 @@ import type {
   Card,
   Change,
   Column,
+  Requirement,
   WorkflowStage,
 } from "../api/board-contracts.ts";
 import { Icon } from "./icons.tsx";
 import { MarkdownField } from "./markdown.tsx";
+import { RequirementPicker } from "./requirements.tsx";
 import { TagPicker } from "./tags.tsx";
 export type Command = Change extends infer C
   ? C extends Change
@@ -144,6 +146,9 @@ export function CardEditor({
   const [deleting, setDeleting] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [plan, setPlan] = useState(card?.plan ?? "");
+  const [requirements, setRequirements] = useState<Requirement[]>(
+    card?.requirements ?? [],
+  );
   const choices = board.cards.filter(
     (c) => c.columnId === column && c.id !== card?.id,
   );
@@ -162,7 +167,8 @@ export function CardEditor({
     ? tr("Volver al modal")
     : tr("Pantalla completa");
   const canDevelop =
-    !managed || (stage === "in_progress" && card?.planApproved);
+    (!managed || (stage === "in_progress" && card?.planApproved)) &&
+    !card?.requirements.some((r) => r.kind === "development" && r.pending);
   return (
     <Modal
       title={
@@ -221,6 +227,16 @@ export function CardEditor({
             if (!editable || !title.trim() || planBlocksMove) return;
             const fields = {
               tags,
+              ...((
+                card ? card.requirements !== requirements : requirements.length
+              )
+                ? {
+                    requirements: requirements.map(({ id, kind }) => ({
+                      id,
+                      kind,
+                    })),
+                  }
+                : {}),
               publicTitle,
               title,
               description,
@@ -383,6 +399,14 @@ export function CardEditor({
                     {tr("Deja en blanco para mantenerla privada")}
                   </small>
                 </div>
+                <RequirementPicker
+                  board={board}
+                  card={card}
+                  selected={requirements}
+                  change={setRequirements}
+                  editable={editable}
+                  code={(entry) => cardCode(project, entry)}
+                />
                 {(source || card?.requestId) && (
                   <p className="source-note">
                     <Icon name="link" size={15} />
@@ -427,6 +451,7 @@ export function CardEditor({
                     title === card.title &&
                     description === card.description &&
                     !planChanged &&
+                    requirements === card.requirements &&
                     JSON.stringify(tags) === JSON.stringify(card.tags ?? []);
                   if (!unchanged) {
                     alert(

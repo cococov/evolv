@@ -4,7 +4,12 @@ import { Type as T } from "@sinclair/typebox";
 import { key, uuid } from "../../packages/sdk/src/contracts.ts";
 import { bearer, failure, projectAccess } from "./access.ts";
 import { changeBoard } from "./board.ts";
-import { workflowStage, workflowText } from "./board-contracts.ts";
+import { checkDeployment } from "./requirements.ts";
+import {
+  requirementKind,
+  workflowStage,
+  workflowText,
+} from "./board-contracts.ts";
 import { hash, token, transaction } from "./db.ts";
 
 const strict = { additionalProperties: false };
@@ -18,7 +23,22 @@ const priority = T.Union([
   T.Literal("medium"),
   T.Literal("high"),
 ]);
+const relation = T.Object({
+  number,
+  kind: requirementKind,
+  pending: T.Boolean(),
+});
+const deployment = T.Object(
+  {
+    version,
+    revision: T.String({ pattern: "^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$" }),
+  },
+  strict,
+);
 const cardSummary = T.Object({
+  requirements: T.Array(relation),
+  dependents: T.Array(relation),
+  deployedRevision: T.Union([T.String(), T.Null()]),
   number,
   title: T.String(),
   columnId: uuid,
@@ -71,7 +91,8 @@ const configuration = T.Object(
 );
 const adminSecurity = [{ admin: [] }];
 const codexSecurity = [{ codex: [] }];
-const summaryFields = 'number,title,column_id AS "columnId",priority';
+const summaryFields =
+  'number,title,column_id AS "columnId",priority,deployed_revision AS "deployedRevision"';
 
 export type CodexCredential = typeof credential.static;
 
@@ -128,6 +149,36 @@ async function authorize(
   return { ...scope, issuer: access.issuer };
 }
 
+async function codexRelations(
+  db: PoolClient,
+  project: string,
+  number?: number,
+) {
+  type Edge = typeof relation.static;
+  type Links = { requirements: Edge[]; dependents: Edge[] };
+  const byNumber = new Map<number, Links>();
+  function links(n: number): Links {
+    const found = byNumber.get(n);
+    if (found) return found;
+    const entry: Links = { requirements: [], dependents: [] };
+    byNumber.set(n, entry);
+    return entry;
+  }
+  const { rows } = await db.query<Edge & { dependent: number }>(
+    `SELECT b.number AS dependent,p.number,r.kind,r.pending FROM project_requirements($1) r
+      JOIN board_cards b ON b.project=$1 AND b.id=r.card_id
+      JOIN board_cards p ON p.project=$1 AND p.id=r.required_id
+      WHERE $2::integer IS NULL OR b.number=$2 OR p.number=$2
+      ORDER BY b.number,p.number,r.kind`,
+    [project, number ?? null],
+  );
+  for (const { number, dependent, kind, pending } of rows) {
+    links(dependent).requirements.push({ number, kind, pending });
+    links(number).dependents.push({ number: dependent, kind, pending });
+  }
+  return links;
+}
+
 async function loadCard(db: PoolClient, project: string, number: number) {
   const {
     rows: [card],
@@ -140,7 +191,7 @@ async function loadCard(db: PoolClient, project: string, number: number) {
     [project, number],
   );
   if (!card) throw failure(404, "No se encontró la tarjeta.");
-  return card;
+  return { ...card, ...(await codexRelations(db, project, number))(number) };
 }
 
 function gitRemote(value: string) {
@@ -310,10 +361,11 @@ export function registerCodex(app: FastifyInstance) {
           `SELECT ${summaryFields} FROM board_cards WHERE project=$1 ORDER BY column_id,position`,
           [project],
         );
+        const links = await codexRelations(db, project);
         return {
           version: scope.board_version,
           columns: columns.rows,
-          cards: cards.rows,
+          cards: cards.rows.map((card) => ({ ...card, ...links(card.number) })),
         };
       }),
   );
@@ -397,6 +449,60 @@ export function registerCodex(app: FastifyInstance) {
           "codex",
         );
         return { version: updated, card: await loadCard(db, project, number) };
+      }),
+  );
+  app.get(
+    base + "/cards/:number/deploy-check",
+    {
+      schema: {
+        security: codexSecurity,
+        params: cardParams,
+        response: { 200: T.Object({ version }) },
+      },
+    },
+    (r) =>
+      transaction(async (db) => {
+        const { project, number } = r.params as typeof cardParams.static;
+        const scope = await authorize(r, db, project, false);
+        await checkDeployment(db, project, await loadCard(db, project, number));
+        return { version: scope.board_version };
+      }),
+  );
+  app.post(
+    base + "/cards/:number/deployed",
+    {
+      schema: {
+        security: codexSecurity,
+        params: cardParams,
+        body: deployment,
+        response: { 200: deployment },
+      },
+    },
+    (r) =>
+      transaction(async (db) => {
+        const { project, number } = r.params as typeof cardParams.static;
+        const { version, revision } = r.body as typeof deployment.static;
+        const scope = await authorize(r, db, project, true);
+        if (version !== scope.board_version)
+          throw failure(
+            409,
+            "El tablero cambió. Comprueba el despliegue antes de confirmar.",
+          );
+        const card = await loadCard(db, project, number);
+        await checkDeployment(db, project, card);
+        await db.query(
+          "UPDATE board_cards SET deployed_revision=$3 WHERE project=$1 AND id=$2",
+          [project, card.id, revision],
+        );
+        await db.query(
+          "UPDATE projects SET board_version=board_version+1 WHERE key=$1",
+          [project],
+        );
+        await db.query(
+          "INSERT INTO audit(project,admin,action,resource) VALUES($1,$2,'codex.card.deployed',$3)",
+          [project, scope.issuer, card.id],
+        );
+        return { version: version + 1, revision };
       }),
   );
   for (const note of ["plan", "result", "close"] as const) {

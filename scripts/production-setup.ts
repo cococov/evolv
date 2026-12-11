@@ -45,6 +45,7 @@ try {
       GRANT SELECT, INSERT, UPDATE, DELETE ON projects, project_tags, members, integrations, identities, participant_sessions, admin_sessions, admin_oauth_states, requests, votes, participation_limits, board_columns, board_cards, feedback_items, request_comments, roadmap_entries TO evolv_app;
       GRANT SELECT, INSERT, UPDATE ON request_staff_comments, request_notifications TO evolv_app;
       GRANT SELECT, INSERT, DELETE ON request_submission_blocks, request_comment_blocks, codex_credentials TO evolv_app;
+      GRANT SELECT, INSERT, DELETE ON card_requirements TO evolv_app;
       GRANT INSERT (login, discord_id) ON admins TO evolv_app;
       GRANT SELECT ON admins TO evolv_app;
       GRANT INSERT ON audit TO evolv_app;
