@@ -1,7 +1,14 @@
-import React, { useId, useRef, useState } from "react";
+import React, { useId, useLayoutEffect, useRef, useState } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { tr } from "./i18n.ts";
+
+import {
+  acceptedImages,
+  ImageUpload,
+  MarkdownImage,
+  type ImageTarget,
+} from "./markdown-images.tsx";
 
 const formats = [
   { label: "Encabezado", symbol: "H", prefix: "## ", suffix: "", line: true },
@@ -21,6 +28,8 @@ export function MarkdownField({
   rows,
   placeholder,
   previewFirst = false,
+  target,
+  setPending,
 }: {
   label: string;
   value: string;
@@ -31,12 +40,42 @@ export function MarkdownField({
   rows: number;
   placeholder?: string;
   previewFirst?: boolean;
+  target: ImageTarget;
+  setPending: (pending: boolean) => void;
 }) {
   const id = useId();
   const input = useRef<HTMLTextAreaElement>(null);
   const [preview, setPreview] = useState(previewFirst);
   const viewing = preview || !editable;
 
+  const picker = useRef<HTMLInputElement>(null);
+  const [upload, setUpload] = useState<{
+    file: File;
+    start: number;
+    end: number;
+  } | null>(null);
+  const restore = useRef<[number, number] | null>(null);
+  useLayoutEffect(() => {
+    if (upload || !restore.current) return;
+    input.current?.focus();
+    input.current?.setSelectionRange(...restore.current);
+    restore.current = null;
+  }, [upload]);
+  function choose(file?: File) {
+    const editor = input.current;
+    if (!file || !editor || busy) return;
+    setUpload({ file, start: editor.selectionStart, end: editor.selectionEnd });
+    setPending(true);
+  }
+  function finish(reference?: string) {
+    if (!upload) return;
+    const { start, end } = upload;
+    if (reference) change(value.slice(0, start) + reference + value.slice(end));
+    setPending(false);
+    setUpload(null);
+    const cursor = start + (reference?.length ?? 0);
+    restore.current = [cursor, reference ? cursor : end];
+  }
   function format(action: (typeof formats)[number]) {
     const editor = input.current;
     if (!editor) return;
@@ -79,6 +118,7 @@ export function MarkdownField({
             <button
               type="button"
               aria-pressed={viewing}
+              disabled={!!upload}
               onClick={() => setPreview(true)}
             >
               {tr("Vista previa")}
@@ -104,7 +144,14 @@ export function MarkdownField({
                     ) : (
                       children
                     ),
-                  img: ({ alt }) => alt,
+                  img: ({ alt, src }) => (
+                    <MarkdownImage
+                      key={src}
+                      target={target}
+                      src={src}
+                      alt={alt}
+                    />
+                  ),
                 }}
               >
                 {value}
@@ -131,7 +178,33 @@ export function MarkdownField({
                   {action.symbol}
                 </button>
               ))}
+              <button
+                type="button"
+                title={tr("Elige una imagen PNG, JPEG o WebP de hasta 5 MiB.")}
+                onClick={() => picker.current?.click()}
+              >
+                {tr("Insertar imagen")}
+              </button>
+              <input
+                type="file"
+                hidden
+                ref={picker}
+                accept={acceptedImages}
+                onChange={(event) => {
+                  choose(event.target.files?.[0]);
+                  event.target.value = "";
+                }}
+              />
             </fieldset>
+            {upload && (
+              <ImageUpload
+                target={target}
+                file={upload.file}
+                space={maxLength - value.length + upload.end - upload.start}
+                insert={finish}
+                cancel={() => finish()}
+              />
+            )}
             <textarea
               ref={input}
               aria-labelledby={id}
@@ -140,6 +213,13 @@ export function MarkdownField({
               value={value}
               disabled={busy}
               placeholder={placeholder}
+              onPaste={(event) => {
+                const file = event.clipboardData.files[0];
+                if (file) {
+                  event.preventDefault();
+                  choose(file);
+                }
+              }}
               onChange={(e) => change(e.target.value)}
             />
           </>

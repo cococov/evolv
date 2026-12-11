@@ -1,6 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import type { PoolClient } from "pg";
 import { params } from "../../packages/sdk/src/contracts.ts";
+import { registerBoardImages, syncBoardImages } from "./board-images.ts";
 import { transaction } from "./db.ts";
 import {
   board,
@@ -445,10 +446,12 @@ export async function changeBoard(
       "id" in command ? command.id : null,
     ],
   );
+  await syncBoardImages(db, project, command, source === "board" ? actor : null);
   return version.rows[0].board_version;
 }
 
 export function registerBoard(app: FastifyInstance) {
+  app.register(registerBoardImages);
   const path = "/v1/admin/projects/:project/board";
   const schema = {
     security: [{ admin: [] }],

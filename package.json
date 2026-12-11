@@ -22,7 +22,12 @@
     "@fastify/swagger": "9.9.5",
     "@sinclair/typebox": "0.34.52",
     "fastify": "5.12.8",
-    "pg": "8.23.1"
+    "pg": "8.23.1",
+    "remark-gfm": "4.0.1",
+    "remark-parse": "11.0.0",
+    "sharp": "0.35.6",
+    "unified": "11.0.5",
+    "unist-util-visit": "5.2.0"
   },
   "devDependencies": {
     "@evolv/sdk": "workspace:*",
@@ -38,7 +43,6 @@
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-markdown": "10.1.0",
-    "remark-gfm": "4.0.1",
     "secretlint": "14.1.0",
     "typescript": "6.0.3",
     "typescript-eslint": "8.74.0"

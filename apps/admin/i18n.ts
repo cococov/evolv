@@ -8,6 +8,25 @@ const english: Record<string, string> = {
   Cursiva: "Italic",
   Lista: "List",
   Código: "Code",
+  "Insertar imagen": "Insert image",
+  Reintentar: "Retry",
+  Imagen: "Image",
+  "Texto alternativo": "Alt text",
+  "Ampliar imagen": "Enlarge image",
+  "Cerrar imagen": "Close image",
+  "Subir imagen": "Upload image",
+  "Subiendo imagen…": "Uploading image…",
+  "Cancelar imagen": "Cancel image",
+  "Elige una imagen PNG, JPEG o WebP de hasta 5 MiB.":
+    "Choose a PNG, JPEG or WebP image up to 5 MiB.",
+  "Usa una imagen PNG, JPEG o WebP válida de hasta 16 megapíxeles.":
+    "Use a valid PNG, JPEG or WebP image up to 16 megapixels.",
+  "Revisa las referencias a imágenes de la tarjeta.":
+    "Check the card's image references.",
+  "No se encontró la tarjeta o columna.": "Card or column not found.",
+  "No se pudo subir la imagen.": "Image upload failed.",
+  "La imagen supera el límite de texto del campo.":
+    "The image would exceed the field's text limit.",
   "Sin contenido": "No content",
   "Detalles de la tarjeta": "Card details",
   "Añade los pasos de implementación": "Add implementation steps",

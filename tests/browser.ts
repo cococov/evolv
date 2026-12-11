@@ -686,6 +686,9 @@ try {
   await accessibility(panel, "Resultado de Codex en revisión");
   await panel.getByRole("button", { name: "Cerrar", exact: true }).click();
   console.log("Verified Codex planning and review workflow");
+  const { boardImages } = await import("./board-images-browser.ts");
+  await boardImages(panel);
+  console.log("Verified private Markdown images on the board");
   await panel.getByRole("button", { name: "Cerrar sesión" }).click();
   await expect(
     panel.getByRole("link", { name: "Continuar con Discord" }),
