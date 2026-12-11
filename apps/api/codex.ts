@@ -399,7 +399,7 @@ export function registerCodex(app: FastifyInstance) {
         return { version: updated, card: await loadCard(db, project, number) };
       }),
   );
-  for (const note of ["plan", "result"] as const) {
+  for (const note of ["plan", "result", "close"] as const) {
     app.post(
       base + "/cards/:number/" + note,
       {
@@ -420,7 +420,7 @@ export function registerCodex(app: FastifyInstance) {
             db,
             project,
             {
-              type: note === "plan" ? "card.plan" : "card.result",
+              type: `card.${note}`,
               id,
               version,
               text,

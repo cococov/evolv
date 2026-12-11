@@ -316,9 +316,37 @@ async function applyChange(
         db,
         project,
         await loadWorkflowCard(db, project, command.id),
-        command,
+        { type: command.type, text: command.text },
       );
       break;
+    case "card.close": {
+      const card = await loadWorkflowCard(db, project, command.id);
+      if (card.stage !== "in_review" || !card.planApproved)
+        throw fail(
+          400,
+          "La tarjeta debe estar en revisión con el plan aprobado.",
+        );
+      const {
+        rows: [done],
+      } = await db.query<{ id: string }>(
+        "SELECT id FROM board_columns WHERE project=$1 AND workflow_stage='done'",
+        [project],
+      );
+      if (!done)
+        throw fail(400, "Configura una columna para terminar la tarjeta.");
+      const saved = await db.query(
+        "UPDATE board_cards SET implementation_result=implementation_result || E'\\n\\n' || $3 WHERE project=$1 AND id=$2 AND implementation_result<>''",
+        [project, card.id, command.text.trim()],
+      );
+      if (!saved.rowCount)
+        throw fail(400, "Registra el resultado antes del cierre.");
+      await moveCard(db, project, {
+        id: card.id,
+        columnId: done.id,
+        beforeId: null,
+      });
+      break;
+    }
     case "card.delete":
       await loadWorkflowCard(db, project, command.id);
       await db.query(

@@ -9,6 +9,7 @@ const help = `Uso: node evolv.mjs <comando>
   create <id-columna> <versión>                      lee JSON por stdin
   move <tarjeta> <id-columna> <versión> [antes-de]
   plan <tarjeta> <versión>                          lee texto por stdin
+  close <tarjeta> <versión>                         lee evidencia de entrega por stdin
   result <tarjeta> <versión>                        lee texto por stdin
 
 Configura .env.evolv.local en la raíz Git con EVOLV_CODEX_ORIGIN,
@@ -127,7 +128,8 @@ async function main() {
       };
       break;
     case "plan":
-    case "result": {
+    case "result":
+    case "close": {
       if (args.length !== 2) throw Error(help);
       path = "/cards/" + cardNumber(first, project) + "/" + command;
       const text = readFileSync(0, "utf8").trim();

@@ -2123,7 +2123,11 @@ test("Project workflow uses stable stages and sends an approved Codex result to 
     },
   );
   const cardPath = codex + "/cards/" + card.number;
-  const note = (action: "plan" | "result", text: string, status: number) =>
+  const note = (
+    action: "plan" | "result" | "close",
+    text: string,
+    status: number,
+  ) =>
     checked("POST", cardPath + "/" + action, credential, status, {
       version: board.version,
       text,
@@ -2138,6 +2142,7 @@ test("Project workflow uses stable stages and sends an approved Codex result to 
     columnId: active.id,
   });
   await note("result", "Resultado sin aprobar", 400);
+  await note("close", "Entrega prematura", 400);
   await move(active);
   assert.equal(await currentDevelopment(suggestion.id), "in_progress");
   card = board.cards.find((item) => item.id === card.id)!;
@@ -2192,7 +2197,16 @@ test("Project workflow uses stable stages and sends an approved Codex result to 
     title: "Entregado",
     color: done.color,
   });
-  await move(done);
+  const closed = await note("close", "Publicación verificada.", 200);
+  assert.equal(closed.card.stage, "done");
+  assert.equal(closed.card.columnId, done.id);
+  assert.equal(
+    closed.card.result,
+    result.card.result + "\n\nPublicación verificada.",
+  );
+  await note("close", "Publicación verificada.", 409);
+  board = await checked("GET", path, owner, 200);
+  await note("close", "Publicación verificada.", 400);
   assert.equal(await currentDevelopment(suggestion.id), "done");
   await move(discarded);
   assert.equal(await currentDevelopment(suggestion.id), "backlog");
