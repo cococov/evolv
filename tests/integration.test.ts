@@ -2013,7 +2013,7 @@ test("Codex scopes board operations to the project, credential and board version
   );
 });
 
-test("Project workflow uses stable stages and sends an approved Codex result to human review", async () => {
+test("Codex records an approved result and closes the reviewed card with evidence", async () => {
   const project = "legacy";
   const panel = "/v1/admin/projects/" + project;
   const path = panel + "/board";
@@ -2123,7 +2123,11 @@ test("Project workflow uses stable stages and sends an approved Codex result to 
     },
   );
   const cardPath = codex + "/cards/" + card.number;
-  const note = (action: "plan" | "result", text: string, status: number) =>
+  const note = (
+    action: "plan" | "result" | "close",
+    text: string,
+    status: number,
+  ) =>
     checked("POST", cardPath + "/" + action, credential, status, {
       version: board.version,
       text,
@@ -2138,6 +2142,7 @@ test("Project workflow uses stable stages and sends an approved Codex result to 
     columnId: active.id,
   });
   await note("result", "Resultado sin aprobar", 400);
+  await note("close", "Entrega prematura", 400);
   await move(active);
   assert.equal(await currentDevelopment(suggestion.id), "in_progress");
   card = board.cards.find((item) => item.id === card.id)!;
@@ -2192,7 +2197,32 @@ test("Project workflow uses stable stages and sends an approved Codex result to 
     title: "Entregado",
     color: done.color,
   });
-  await move(done);
+  const { credential: readOnly } = await checked(
+    "POST",
+    panel + "/codex-credentials",
+    owner,
+    201,
+    { name: "Consulta del flujo", canWrite: false },
+  );
+  const closure = { version: board.version, text: "Publicación verificada." };
+  await checked("POST", cardPath + "/close", readOnly, 403, closure);
+  await checked(
+    "POST",
+    cardPath.replace("/projects/legacy/", "/projects/codex-alpha/") + "/close",
+    credential,
+    401,
+    closure,
+  );
+  const closed = await note("close", "Publicación verificada.", 200);
+  assert.equal(closed.card.stage, "done");
+  assert.equal(closed.card.columnId, done.id);
+  assert.equal(
+    closed.card.result,
+    result.card.result + "\n\nPublicación verificada.",
+  );
+  await note("close", "Publicación verificada.", 409);
+  board = await checked("GET", path, owner, 200);
+  await note("close", "Publicación verificada.", 400);
   assert.equal(await currentDevelopment(suggestion.id), "done");
   await move(discarded);
   assert.equal(await currentDevelopment(suggestion.id), "backlog");

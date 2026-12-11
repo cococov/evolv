@@ -81,7 +81,11 @@ export const change = T.Union([
   T.Object({ type: T.Literal("card.delete"), version, id: uuid }, strict),
   T.Object(
     {
-      type: T.Union([T.Literal("card.plan"), T.Literal("card.result")]),
+      type: T.Union([
+        T.Literal("card.plan"),
+        T.Literal("card.result"),
+        T.Literal("card.close"),
+      ]),
       version,
       id: uuid,
       text: workflowText,
