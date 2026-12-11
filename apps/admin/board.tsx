@@ -4,6 +4,7 @@ import type { Board, Card, Column } from "../api/board-contracts.ts";
 import {
   CardEditor,
   ColumnEditor,
+  Modal,
   cardCode,
   priorities,
   type Command,
@@ -45,6 +46,10 @@ export function Kanban({
     } | null>(null),
     [status, setStatus] = useState("");
   const path = "/projects/" + project + "/board";
+  const [warning, setWarning] = useState<{
+    reason: "without_plan" | "without_review";
+    confirm: () => void;
+  } | null>(null);
   const initialSource = useRef(source);
   const locked = useRef(false);
   useEffect(() => {
@@ -103,6 +108,22 @@ export function Kanban({
       setEditor(null);
       setStatus(tr("Cambios guardados."));
     } catch (e) {
+      const reason = (e as { workflowWarning?: unknown }).workflowWarning;
+      if (
+        (command.type === "card.move" || command.type === "card.update") &&
+        !command.confirmWorkflow &&
+        (reason === "without_plan" || reason === "without_review")
+      ) {
+        // Capture this command and its board version, including the drop position.
+        setWarning({
+          reason,
+          confirm: () => {
+            setWarning(null);
+            void save({ ...command, confirmWorkflow: true });
+          },
+        });
+        return;
+      }
       setError(
         e instanceof Error ? e.message : tr("No se pudo guardar el cambio."),
       );
@@ -423,6 +444,32 @@ export function Kanban({
           card={editor.card}
           source={editor.source}
         />
+      )}
+      {warning && (
+        <Modal
+          title={tr("Confirmar movimiento")}
+          busy={busy}
+          close={() => setWarning(null)}
+          error=""
+        >
+          <p>
+            {warning.reason === "without_plan"
+              ? tr(
+                  "La tarjeta pasará a En curso sin un plan aprobado. Codex no podrá desarrollarla.",
+                )
+              : tr(
+                  "La tarjeta pasará a Terminado sin revisión previa. Este movimiento no confirma un despliegue.",
+                )}
+          </p>
+          <div className="dialog-actions">
+            <button type="button" onClick={() => setWarning(null)}>
+              {tr("Cancelar")}
+            </button>
+            <button type="button" className="primary" onClick={warning.confirm}>
+              {tr("Mover de todos modos")}
+            </button>
+          </div>
+        </Modal>
       )}
       {board && editor?.kind === "column" && (
         <ColumnEditor

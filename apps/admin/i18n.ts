@@ -32,6 +32,12 @@ const english: Record<string, string> = {
     "The card needs a plan before moving to In progress.",
   "Termina la tarjeta desde el tablero después de revisarla.":
     "Complete the card in the board after reviewing it.",
+  "Confirmar movimiento": "Confirm move",
+  "Mover de todos modos": "Move anyway",
+  "La tarjeta pasará a En curso sin un plan aprobado. Codex no podrá desarrollarla.":
+    "The card will move to In progress without an approved plan. Codex will not be able to develop it.",
+  "La tarjeta pasará a Terminado sin revisión previa. Este movimiento no confirma un despliegue.":
+    "The card will move to Done without prior review. This move does not confirm a deployment.",
   "Revisa el resultado antes de terminar la tarjeta.":
     "Review the result before completing the card.",
   "Registra el resultado para enviar la tarjeta a revisión.":

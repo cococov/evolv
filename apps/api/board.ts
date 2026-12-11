@@ -5,6 +5,7 @@ import { transaction } from "./db.ts";
 import {
   board,
   change,
+  moveError,
   type Board,
   type Change,
   type WorkflowStage,
@@ -72,17 +73,33 @@ async function updateWorkflowOnMove(
   card: WorkflowCard | null,
   target: WorkflowStage,
   source: BoardSource,
+  manual?: { actor: string; confirmed?: boolean },
 ) {
   const managed = await db.query(
     "SELECT FROM board_columns WHERE project=$1 AND workflow_stage='refinement'",
     [project],
   );
   if (!managed.rowCount) return;
+  async function warnOrAudit(
+    reason: "without_plan" | "without_review",
+    message: string,
+  ) {
+    if (!card || !manual) throw fail(400, message);
+    if (!manual.confirmed)
+      throw Object.assign(fail(400, message), { workflowWarning: reason });
+    await db.query(
+      "INSERT INTO audit(project,admin,action,resource) VALUES($1,$2,$3,$4)",
+      [project, manual.actor, "board.workflow." + reason, card.id],
+    );
+  }
   if (target === "in_progress") {
     if (source === "codex")
       throw fail(403, "Aprueba el plan desde el tablero antes de empezar.");
     if (!card?.plan)
-      throw fail(400, "La tarjeta necesita un plan antes de pasar a En curso.");
+      return warnOrAudit(
+        "without_plan",
+        "La tarjeta necesita un plan antes de pasar a En curso.",
+      );
     await db.query(
       "UPDATE board_cards SET plan_approved=true,implementation_result='' WHERE project=$1 AND id=$2",
       [project, card.id],
@@ -94,7 +111,10 @@ async function updateWorkflowOnMove(
         "Termina la tarjeta desde el tablero después de revisarla.",
       );
     if (card?.stage !== "in_review")
-      throw fail(400, "Revisa el resultado antes de terminar la tarjeta.");
+      return warnOrAudit(
+        "without_review",
+        "Revisa el resultado antes de terminar la tarjeta.",
+      );
   } else if (target === "in_review") {
     if (source === "codex")
       throw fail(
@@ -185,6 +205,7 @@ async function applyChange(
   command: Change,
   requestsEnabled: boolean,
   source: BoardSource,
+  actor: string,
 ) {
   let target: WorkflowStage = null;
   if ("columnId" in command) {
@@ -297,6 +318,7 @@ async function applyChange(
           await loadWorkflowCard(db, project, command.id),
           target,
           source,
+          { actor, confirmed: command.confirmWorkflow },
         );
       await moveCard(db, project, command);
       if (command.plan !== undefined)
@@ -306,7 +328,10 @@ async function applyChange(
     case "card.move": {
       const card = await loadWorkflowCard(db, project, command.id);
       if (card.columnId !== command.columnId)
-        await updateWorkflowOnMove(db, project, card, target, source);
+        await updateWorkflowOnMove(db, project, card, target, source, {
+          actor,
+          confirmed: command.confirmWorkflow,
+        });
       await moveCard(db, project, command);
       break;
     }
@@ -435,7 +460,7 @@ export async function changeBoard(
       409,
       "El tablero cambió. Revisa la versión actual antes de volver a guardar.",
     );
-  await applyChange(db, project, command, requestsEnabled, source);
+  await applyChange(db, project, command, requestsEnabled, source, actor);
   await db.query(
     "INSERT INTO audit(project,admin,action,resource) VALUES($1,$2,$3,$4)",
     [
@@ -470,7 +495,13 @@ export function registerBoard(app: FastifyInstance) {
   );
   app.post(
     path + "/changes",
-    { schema: { ...schema, body: change } },
+    {
+      schema: {
+        ...schema,
+        body: change,
+        response: { ...schema.response, 400: moveError },
+      },
+    },
     async (r) =>
       transaction(async (db) => {
         const { project } = r.params as typeof params.static;

@@ -383,6 +383,7 @@ function Panel() {
         const detail = await response.json().catch(() => ({}));
         throw Object.assign(
           new Error(tr(detail.message ?? "No se pudo completar la operación.")),
+          { workflowWarning: detail.workflowWarning },
           { status: response.status },
         );
       }

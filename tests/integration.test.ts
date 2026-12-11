@@ -1630,6 +1630,155 @@ test("suggestions consolidate voters, deliver private progress and use project-s
   );
 });
 
+test("Only manual moves can skip plan or review and commit a scoped audit record", async () => {
+  const project = "manual-demo";
+  const path = "/v1/admin/projects/" + project;
+  const boardPath = path + "/board";
+  const send = (
+    method: HTTPMethods,
+    url: string,
+    access: string,
+    data?: object,
+  ) => req(method, url, access, data, "192.0.2.103");
+  await pool.query(
+    "INSERT INTO projects(key,name,origin) VALUES ($1,'Demo manual','https://manual.example.org')",
+    [project],
+  );
+  await pool.query(
+    "INSERT INTO members SELECT $1,id,'reader' FROM admins WHERE discord_id=$2",
+    [project, readerId],
+  );
+  const {
+    rows: [suggestion],
+  } = await pool.query(
+    "INSERT INTO requests(project,client_id,title,description,moderation) VALUES ($1,gen_random_uuid(),'Sugerencia','Detalle','approved') RETURNING id",
+    [project],
+  );
+  const read = async () =>
+    (
+      await send("GET", boardPath, owner)
+    ).json() as import("../apps/api/board-contracts.ts").Board;
+  let board = await read();
+  const change = async (command: object, status = 200, actor = owner) => {
+    const result = await send("POST", boardPath + "/changes", actor, {
+      version: board.version,
+      ...command,
+    });
+    assert.equal(result.statusCode, status, result.body);
+    if (status === 200) board = result.json();
+    else assert.deepEqual(await read(), board);
+    return result.json();
+  };
+  const [backlog, active, , done] = board.columns;
+  await change({
+    type: "column.create",
+    title: "Plan",
+    color: "blue",
+    stage: "refinement",
+  });
+  const fields = {
+    title: "Ejemplo",
+    description: "Texto",
+    priority: "low",
+    assignee: null,
+  };
+  const create = { type: "card.create", ...fields, columnId: backlog.id };
+  assert.equal(
+    (await change({ ...create, columnId: active.id }, 400)).workflowWarning,
+    undefined,
+  );
+  await change({ ...create, requestId: suggestion.id });
+  const card = board.cards[0];
+  const progress = async () =>
+    (
+      await pool.query(
+        "SELECT development FROM requests WHERE project=$1 AND id=$2",
+        [project, suggestion.id],
+      )
+    ).rows[0].development;
+  const audit = async () =>
+    (
+      await pool.query(
+        "SELECT action FROM audit WHERE project=$1 AND resource=$2 AND admin=(SELECT id FROM admins WHERE discord_id=$3) AND action LIKE 'board.workflow.%' ORDER BY id",
+        [project, card.id, ownerId],
+      )
+    ).rows.map((row) => row.action);
+  const move = {
+    type: "card.move",
+    id: card.id,
+    columnId: active.id,
+    beforeId: null,
+  };
+  assert.equal((await change(move, 400)).workflowWarning, "without_plan");
+  const stale = board.version;
+  const confirmed = { ...move, confirmWorkflow: true };
+  await change(confirmed, 403, reader);
+  const foreign = (
+    await send("GET", "/v1/admin/projects/beta/board", owner)
+  ).json();
+  await change({ ...confirmed, columnId: foreign.columns[0].id }, 404);
+  await change({ ...create, title: "Otro ejemplo" });
+  await change({ ...confirmed, version: stale }, 409);
+  await change({ ...confirmed, beforeId: randomUUID() }, 400);
+  assert.equal(await progress(), "planned");
+  assert.deepEqual(await audit(), []);
+  const { credential } = (
+    await send("POST", path + "/codex-credentials", owner, {
+      name: "Demo",
+      canWrite: true,
+    })
+  ).json();
+  const codex = "/v1/codex/projects/" + project + "/cards/" + card.number;
+  const destination = { version: board.version, columnId: active.id };
+  assert.equal(
+    (
+      await send("POST", codex + "/move", credential, {
+        ...destination,
+        confirmWorkflow: true,
+      })
+    ).statusCode,
+    400,
+  );
+  assert.equal(
+    (await send("POST", codex + "/move", credential, destination)).statusCode,
+    403,
+  );
+  await change(confirmed);
+  assert.equal(await progress(), "in_progress");
+  const current = () => board.cards.find((c) => c.id === card.id)!;
+  assert.equal(current().planApproved, false);
+  assert.equal(
+    (
+      await send("POST", codex + "/result", credential, {
+        version: board.version,
+        text: "Ejemplo",
+      })
+    ).statusCode,
+    400,
+  );
+  await change(move);
+  assert.deepEqual(await audit(), ["board.workflow.without_plan"]);
+  const update = {
+    ...fields,
+    id: card.id,
+    type: "card.update",
+    columnId: done.id,
+    description: "Nuevo texto",
+    beforeId: null,
+  };
+  assert.equal((await change(update, 400)).workflowWarning, "without_review");
+  assert.equal(current().description, fields.description);
+  await change({ ...update, confirmWorkflow: true });
+  assert.equal(current().description, update.description);
+  assert.equal(current().result, "");
+  assert.equal(current().planApproved, false);
+  assert.equal(await progress(), "done");
+  assert.deepEqual(await audit(), [
+    "board.workflow.without_plan",
+    "board.workflow.without_review",
+  ]);
+});
+
 test("discussion access, staff replies and comment blocks follow the project's integration source", async () => {
   const request = (
     method: HTTPMethods,

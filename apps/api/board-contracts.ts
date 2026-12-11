@@ -38,6 +38,13 @@ export const workflowStage = T.Union([
   T.Null(),
 ]);
 export const workflowText = title(8000);
+export const moveError = T.Object({
+  message: T.String(),
+  requestId: T.String(),
+  workflowWarning: T.Optional(
+    T.Union([T.Literal("without_plan"), T.Literal("without_review")]),
+  ),
+});
 const plan = T.Optional(T.String({ maxLength: workflowText.maxLength }));
 export type WorkflowStage = Static<typeof workflowStage>;
 const columnFields = {
@@ -60,6 +67,7 @@ export const change = T.Union([
   T.Object(
     {
       type: T.Literal("card.update"),
+      confirmWorkflow: T.Optional(T.Boolean()),
       version,
       id: uuid,
       ...cardFields,
@@ -71,6 +79,7 @@ export const change = T.Union([
   T.Object(
     {
       type: T.Literal("card.move"),
+      confirmWorkflow: T.Optional(T.Boolean()),
       version,
       id: uuid,
       columnId: uuid,

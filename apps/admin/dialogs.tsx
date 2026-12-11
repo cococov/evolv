@@ -59,6 +59,7 @@ export function Modal({
   headerAction?: ReactNode;
   children: ReactNode;
 }) {
+  const titleId = React.useId();
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const dialog = ref.current!;
@@ -69,14 +70,14 @@ export function Modal({
     <dialog
       ref={ref}
       className={className}
-      aria-labelledby="dialog-title"
+      aria-labelledby={titleId}
       onCancel={(e) => {
         e.preventDefault();
         if (!busy) close();
       }}
     >
       <div className="dialog-head">
-        <h2 id="dialog-title">{title}</h2>
+        <h2 id={titleId}>{title}</h2>
         <div className="dialog-head-actions">
           {headerAction}
           <button
