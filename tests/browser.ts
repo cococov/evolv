@@ -59,24 +59,7 @@ try {
     await readFile(join(work, ".local/demo.json"), "utf8"),
   );
   const code = await readFile(join(work, ".local/beta-code"), "utf8");
-  host = spawn(
-    process.execPath,
-    [
-      "--import",
-      resolve("tests/discord-fixture.mjs"),
-      resolve("apps/start.ts"),
-    ],
-    {
-      cwd: work,
-      stdio: ["ignore", "pipe", "ignore"],
-    },
-  );
-  await Promise.race([
-    once(host.stdout!, "data"),
-    once(host, "exit").then(() => {
-      throw Error("Demo ports unavailable");
-    }),
-  ]);
+  await startDemo();
   browser = await chromium.launch({
     channel: process.env.BROWSER_CHANNEL || undefined,
   });
@@ -615,6 +598,10 @@ try {
   await expect(panel.getByRole("option", { name: "Demo Gamma" })).toHaveCount(
     0,
   );
+  // Isolate the board journeys from the previous demos' per-IP request budget.
+  // PostgreSQL retains the project, cards and active browser session.
+  await stopDemo();
+  await startDemo();
   const adminPath = panelUrl + "/v1/admin/projects/alpha";
   const boardPath = adminPath + "/board";
   const origin = { Origin: panelUrl };
@@ -800,6 +787,9 @@ try {
   await accessibility(panel, "Resultado de Codex en revisión");
   await panel.getByRole("button", { name: "Cerrar", exact: true }).click();
   console.log("Verified Codex planning and review workflow");
+  const { boardImages } = await import("./board-images-browser.ts");
+  await boardImages(panel);
+  console.log("Verified private Markdown images on the board");
   await panel.getByRole("button", { name: "Cerrar sesión" }).click();
   await expect(
     panel.getByRole("link", { name: "Continuar con Discord" }),
@@ -808,11 +798,7 @@ try {
   await browser?.close();
   if (consumer)
     await new Promise<void>((done) => consumer!.server.close(() => done()));
-  if (host && host.exitCode === null && host.signalCode === null) {
-    const stopped = once(host, "exit");
-    host.kill();
-    await stopped;
-  }
+  await stopDemo();
   try {
     execFileSync(
       "pg_ctl",
@@ -821,5 +807,34 @@ try {
     );
   } finally {
     await rm(work, { recursive: true, force: true });
+  }
+}
+
+async function startDemo() {
+  host = spawn(
+    process.execPath,
+    [
+      "--import",
+      resolve("tests/discord-fixture.mjs"),
+      resolve("apps/start.ts"),
+    ],
+    {
+      cwd: work,
+      stdio: ["ignore", "pipe", "ignore"],
+    },
+  );
+  await Promise.race([
+    once(host.stdout!, "data"),
+    once(host, "exit").then(() => {
+      throw Error("Demo ports unavailable");
+    }),
+  ]);
+}
+
+async function stopDemo() {
+  if (host && host.exitCode === null && host.signalCode === null) {
+    const stopped = once(host, "exit");
+    host.kill();
+    await stopped;
   }
 }

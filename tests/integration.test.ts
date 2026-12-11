@@ -2286,6 +2286,231 @@ test("discussion access, staff replies and comment blocks follow the project's i
   );
 });
 
+test("Private Markdown images follow the project, card, field, author and board version", async () => {
+  const sharp = (await import("sharp")).default;
+  const pixel = sharp({
+    create: { width: 3, height: 2, channels: 3, background: "blue" },
+  });
+  const png = await pixel.clone().png().toBuffer();
+  const project = "demo-images";
+  const other = "demo-elsewhere";
+  for (const key of [project, other])
+    await pool.query(
+      "INSERT INTO projects(key,name,origin,public_read,board_shared) VALUES($1,$1,$2,true,true)",
+      [key, "https://" + key + ".example.org"],
+    );
+  await pool.query(
+    "INSERT INTO members(project,admin,role) SELECT $1,id,'reader' FROM admins WHERE discord_id=$2",
+    [project, readerId],
+  );
+  const admin = "/v1/admin/projects/" + project;
+  const path = admin + "/board";
+  const images = path + "/images/";
+  const request = (
+    method: HTTPMethods,
+    url: string,
+    access?: string,
+    data?: object,
+  ) => req(method, url, access, data, "192.0.2.57");
+  let board: import("../apps/api/board-contracts.ts").Board = (
+    await request("GET", path, owner)
+  ).json();
+  const change = async (command: object, status = 200) => {
+    const response = await request("POST", path + "/changes", owner, {
+      version: board.version,
+      ...command,
+    });
+    assert.equal(response.statusCode, status, response.body);
+    if (status === 200) board = response.json();
+  };
+  await change({
+    type: "column.create",
+    stage: "refinement",
+    title: "Refinar",
+    color: "blue",
+  });
+  const columnId = board.columns.find((c) => c.stage === "refinement")!.id;
+  const upload = async (
+    field: string,
+    options: {
+      type?: string;
+      data?: Buffer;
+      actor?: string;
+      cardId?: string;
+      column?: string;
+      status?: number;
+    } = {},
+  ) => {
+    const response = await app.inject({
+      method: "POST",
+      url:
+        images +
+        field +
+        "?columnId=" +
+        (options.column ?? columnId) +
+        (options.cardId ? "&cardId=" + options.cardId : ""),
+      headers: {
+        origin: process.env.ADMIN_ORIGIN,
+        cookie: "__Host-evolv_admin=" + (options.actor ?? owner),
+        "content-type": options.type ?? "image/png",
+      },
+      payload: options.data ?? png,
+      remoteAddress: "192.0.2.57",
+    });
+    assert.equal(response.statusCode, options.status ?? 201, response.body);
+    return response.json().id as string;
+  };
+  await upload("description", { actor: reader, status: 403 });
+  await upload("plan", { column: board.columns[0].id, status: 400 });
+  await upload("description", { cardId: randomUUID(), status: 404 });
+  await upload("description", { data: Buffer.from("<svg/>"), status: 400 });
+  await upload("description", { data: png.subarray(0, 36), status: 400 });
+  await upload("description", { type: "image/jpeg", status: 400 });
+  await upload("description", { type: "image/svg+xml", status: 415 });
+  await upload("description", {
+    data: Buffer.alloc(5 * 1024 * 1024 + 1),
+    status: 413,
+  });
+  await upload("description", {
+    data: await pixel.clone().resize(8193, 1, { fit: "fill" }).png().toBuffer(),
+    status: 400,
+  });
+  const photo = await upload("description");
+  const mockup = await upload("plan", {
+    data: await pixel.clone().webp().toBuffer(),
+    type: "image/webp",
+  });
+  const read = (url: string, actor = owner) => request("GET", url, actor);
+  const src = images + "description/" + photo;
+  const preview = await read(src);
+  assert.equal(preview.statusCode, 200);
+  assert.equal(preview.headers["content-type"], "image/webp");
+  assert.equal(preview.headers["cache-control"], "no-store");
+  assert.equal((await sharp(preview.rawPayload).metadata()).width, 3);
+  assert.equal((await read(src, reader)).statusCode, 404);
+  assert.equal((await read(src.replace(project, other))).statusCode, 404);
+  assert.equal((await read(images + "plan/" + photo)).statusCode, 404);
+  const reference = (id: string) => "![Captura](/evolv-image/" + id + ")";
+  const fields = {
+    columnId,
+    title: "Prueba privada",
+    publicTitle: "Vista pública",
+    priority: "medium",
+    assignee: null,
+    description: reference(photo),
+    plan: reference(mockup),
+  };
+  const create = { type: "card.create", ...fields };
+  await change({ ...create, description: reference(mockup) }, 400);
+  await change({ ...create, description: reference(photo).slice(0, -1) }, 400);
+  await change({ ...create, publicTitle: reference(photo) }, 400);
+  await pool.query("UPDATE members SET role='collaborator' WHERE project=$1", [
+    project,
+  ]);
+  assert.equal((await read(src, reader)).statusCode, 404);
+  const claimed = await request("POST", path + "/changes", reader, {
+    ...create,
+    version: board.version,
+  });
+  assert.equal(claimed.statusCode, 400, claimed.body);
+  await pool.query("UPDATE members SET role='reader' WHERE project=$1", [
+    project,
+  ]);
+  const { credential } = (
+    await request("POST", admin + "/codex-credentials", owner, {
+      name: "Demo",
+      canWrite: true,
+    })
+  ).json();
+  const codex = "/v1/codex/projects/" + project + "/cards";
+  const byCodex = await request("POST", codex, credential, {
+    version: board.version,
+    columnId,
+    title: fields.title,
+    description: fields.description,
+    priority: "medium",
+  });
+  assert.equal(byCodex.statusCode, 400, byCodex.body);
+  await change(create);
+  const card = board.cards[0];
+  const url = src + "?cardId=" + card.id;
+  const planUrl = images + "plan/" + mockup + "?cardId=" + card.id;
+  assert.equal((await read(url, reader)).statusCode, 200);
+  assert.equal(
+    (await read(url.replace(project, other), reader)).statusCode,
+    404,
+  );
+  assert.equal((await read(src)).statusCode, 404);
+  assert.equal((await request("GET", url)).statusCode, 401);
+  const publicBoard = await request(
+    "GET",
+    "/v1/projects/" + project + "/board",
+  );
+  assert.equal(publicBoard.statusCode, 200);
+  assert.match(publicBoard.body, /Vista pública/);
+  assert.doesNotMatch(publicBoard.body, /Captura|evolv-image|image\/webp/);
+  await change({
+    ...create,
+    description: "Sin adjunto",
+    plan: "",
+    title: "Otra",
+  });
+  const second = board.cards.find((c) => c.id !== card.id)!;
+  assert.equal((await read(src + "?cardId=" + second.id)).statusCode, 404);
+  await change(
+    { ...fields, type: "card.update", beforeId: null, id: second.id },
+    400,
+  );
+  const cross = await request(
+    "POST",
+    codex + "/" + second.number + "/plan",
+    credential,
+    { version: board.version, text: fields.plan },
+  );
+  assert.equal(cross.statusCode, 400, cross.body);
+  const update = {
+    ...fields,
+    type: "card.update",
+    beforeId: null,
+    id: card.id,
+  };
+  await change({ ...update, version: board.version - 1, plan: "" }, 409);
+  assert.equal((await read(planUrl)).statusCode, 200);
+  const extra = await upload("description", {
+    cardId: card.id,
+    type: "image/jpeg",
+    data: await pixel.clone().jpeg().toBuffer(),
+  });
+  await change({
+    ...update,
+    description: reference(extra) + fields.description,
+  });
+  await change({ ...update, description: reference(extra), plan: undefined });
+  assert.equal((await read(planUrl)).statusCode, 404);
+  assert.equal((await read(url)).statusCode, 404);
+  const extraUrl = images + "description/" + extra + "?cardId=" + card.id;
+  assert.equal((await read(extraUrl)).statusCode, 200);
+  await change({ type: "card.delete", id: card.id });
+  assert.equal((await read(extraUrl)).statusCode, 404);
+  const abandoned = await upload("description");
+  await pool.query(
+    "UPDATE board_images SET expires_at=now()-interval '1 hour' WHERE project=$1 AND id=$2",
+    [project, abandoned],
+  );
+  assert.equal(
+    (await read(images + "description/" + abandoned)).statusCode,
+    404,
+  );
+  await change({ ...create, description: reference(abandoned), plan: "" }, 400);
+  const { purgeExpiredImages } = await import("../apps/api/board-images.ts");
+  await purgeExpiredImages();
+  assert.equal(
+    (await pool.query("SELECT FROM board_images WHERE project=$1", [project]))
+      .rowCount,
+    0,
+  );
+});
+
 test("Codex scopes board operations to the project, credential and board version", async () => {
   const request = (
     method: HTTPMethods,

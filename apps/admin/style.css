@@ -1598,6 +1598,52 @@ dialog textarea {
   padding: 5px 8px;
 }
 
+.markdown-image {
+  display: inline-block;
+  max-width: 100%;
+  padding: 0;
+  background: transparent;
+  cursor: zoom-in;
+}
+
+.markdown-image img {
+  display: block;
+  max-width: 100%;
+  border-radius: inherit;
+}
+
+.image-viewer {
+  width: fit-content;
+  max-width: calc(100vw - 16px);
+  padding: 12px;
+}
+
+.image-viewer button {
+  position: sticky;
+  top: 0;
+  margin: 0 0 10px auto;
+}
+
+.image-viewer img {
+  display: block;
+  max-width: none;
+}
+
+.image-upload {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+}
+
+.image-upload > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
 .markdown-empty {
   color: var(--muted);
 }

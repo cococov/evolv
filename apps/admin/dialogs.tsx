@@ -148,6 +148,7 @@ export function CardEditor({
       : "",
   );
   const [deleting, setDeleting] = useState(false);
+  const [imagePending, setImagePending] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [plan, setPlan] = useState(card?.plan ?? "");
   const choices = board.cards.filter(
@@ -228,7 +229,8 @@ export function CardEditor({
           className="card-form"
           onSubmit={(e) => {
             e.preventDefault();
-            if (!editable || !title.trim() || planBlocksMove) return;
+            if (!editable || !title.trim() || planBlocksMove || imagePending)
+              return;
             const fields = {
               tags,
               publicTitle,
@@ -277,10 +279,17 @@ export function CardEditor({
                 </fieldset>
                 <MarkdownField
                   label={tr("Descripción")}
+                  target={{
+                    project,
+                    cardId: card?.id,
+                    columnId: column,
+                    field: "description",
+                  }}
+                  setPending={setImagePending}
                   value={description}
                   change={setDescription}
                   editable={editable}
-                  busy={busy}
+                  busy={busy || imagePending}
                   maxLength={3000}
                   rows={7}
                   placeholder={tr("Añade los detalles de la tarea")}
@@ -288,10 +297,17 @@ export function CardEditor({
                 {(planEditable || card?.plan || planBlocksMove) && (
                   <MarkdownField
                     label={tr("Plan de implementación")}
+                    target={{
+                      project,
+                      cardId: card?.id,
+                      columnId: column,
+                      field: "plan",
+                    }}
+                    setPending={setImagePending}
                     value={plan}
                     change={setPlan}
                     editable={planEditable}
-                    busy={busy}
+                    busy={busy || imagePending}
                     maxLength={8000}
                     rows={12}
                     placeholder={tr("Añade los pasos de implementación")}
@@ -348,6 +364,7 @@ export function CardEditor({
                   {tr("Columna")}
                   <select
                     value={column}
+                    disabled={imagePending}
                     onChange={(e) => {
                       setColumn(e.target.value);
                       setBefore("");
@@ -455,7 +472,7 @@ export function CardEditor({
             {card?.plan && planning && active && editable && (
               <button
                 type="button"
-                disabled={busy}
+                disabled={busy || imagePending}
                 onClick={() => {
                   const unchanged =
                     title === card.title &&
@@ -489,7 +506,7 @@ export function CardEditor({
                 className="icon-button delete-action"
                 aria-label={tr("Eliminar tarjeta")}
                 onClick={() => setDeleting(true)}
-                disabled={busy}
+                disabled={busy || imagePending}
               >
                 <Icon name="trash" />
               </button>
@@ -500,7 +517,9 @@ export function CardEditor({
             {editable && !linked && (
               <button
                 className="primary"
-                disabled={!title.trim() || busy || planBlocksMove}
+                disabled={
+                  !title.trim() || busy || planBlocksMove || imagePending
+                }
               >
                 {busy
                   ? tr("Guardando…")

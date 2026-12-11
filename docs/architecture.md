@@ -26,7 +26,7 @@ El administrador de proyecto gestiona miembros, integración y configuración. E
 
 Las migraciones en `db/` definen el modelo vigente. Proyectos poseen integraciones, identidades, solicitudes, votos, límites de participación, membresías y auditoría. Las columnas de configuración de proyectos cubren solicitudes, votación, origen y lectura. El índice de cola combina proyecto, moderación y fecha. La clave primaria de votos sirve al conteo por solicitud. No se mantiene un contador separado. La decisión de moderación y su registro de auditoría se confirman en la misma transacción. Un segundo moderador que decide otra cosa recibe HTTP 409.
 
-Cada relación de participantes, solicitudes y votos incluye el proyecto en la clave foránea. Las consultas aplican alcance y visibilidad antes de paginar. El API público proyecta los campos declarados y excluye sujetos externos y votantes. La aplicación usa un rol de producción con permisos sobre tablas de negocio. La incorporación de RLS requiere definir y validar un contexto de proyecto por transacción. En esta fase no hay caché compartida ni trabajos asíncronos.
+Cada relación de participantes, solicitudes y votos incluye el proyecto en la clave foránea. Las consultas aplican alcance y visibilidad antes de paginar. El API público proyecta los campos declarados y excluye sujetos externos y votantes. La aplicación usa un rol de producción con permisos sobre tablas de negocio. La incorporación de RLS requiere definir y validar un contexto de proyecto por transacción. En esta fase no hay caché compartida.
 
 Entidades del producto
 
@@ -39,6 +39,14 @@ Entidades del producto
 | Configuración                      | La configuración tipada por proyecto define módulos, políticas, apariencia y límites. Los módulos deshabilitados conservan sus datos                                        |
 
 Las solicitudes aprobadas pueden seguir en backlog. La aprobación autoriza la exposición a la audiencia del proyecto. El estado de desarrollo evoluciona por separado. El roadmap tiene su propia acción de publicación.
+
+### Imágenes privadas de tarjetas
+
+En el editor de descripción o de plan, elige **Insertar imagen** o pega una captura. Escribe su texto alternativo y pulsa **Subir imagen**. El Markdown guarda una referencia interna y permite modificar el texto alternativo después. En la vista previa, abre la imagen con Enter y vuelve con Escape. Las imágenes externas solo muestran el texto alternativo.
+
+El panel envía archivos PNG, JPEG o WebP de hasta 5 MiB, 16 megapíxeles y 8192 píxeles por lado. La API valida y decodifica la imagen estática y guarda una copia WebP sin metadatos, con las dimensiones y un UUID en PostgreSQL. La copia de seguridad de la base incluye estas imágenes. El límite de JSON sigue siendo 16 KiB.
+
+Hasta guardar, solo puede leer o asociar la imagen quien la cargó desde el panel, dentro del mismo proyecto, campo y tarjeta si ya existe. Los borradores caducan a las 24 horas y un proceso de la API elimina los vencidos cada hora. Al guardar, la asociación y la eliminación de imágenes que pierden su última referencia comparten la transacción del tablero. Las imágenes guardadas requieren acceso de lectura al proyecto y Kanban habilitado. Una credencial de Codex puede conservar referencias válidas de la misma tarjeta y campo, pero no leer archivos ni incorporar cargas temporales. Los resultados y el título compartido no admiten referencias internas.
 
 ## ADR 004 · Contratos y componentes
 
