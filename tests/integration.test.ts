@@ -1673,6 +1673,11 @@ test("Hosted modules follow the project origin policy and ship without a session
   );
 });
 
+test("request Kanban projects only active public cards and approved requests", async () => {
+  const { checkRequestKanban } = await import("./request-kanban.ts");
+  await checkRequestKanban(app, pool, owner, integration.beta);
+});
+
 test("suggestions consolidate voters, deliver private progress and use project-scoped submission blocks", async () => {
   const project = "suggestion-demo";
   const base = "/v1/projects/" + project;

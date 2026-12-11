@@ -102,6 +102,7 @@ export const requestDevelopment = T.Union([
   T.Literal("done"),
 ]);
 export const config = T.Object({
+  requestKanban: T.Optional(T.Boolean()),
   requestBoardV2: T.Optional(T.Boolean()),
   requestFeatures: T.Optional(T.Boolean()),
   requests: T.Boolean(),
@@ -131,6 +132,22 @@ export const searchPage = T.Object(
   },
   obj,
 );
+export const kanbanQuery = T.Object(
+  {
+    ...page.properties,
+    development: requestDevelopment,
+    q: searchPage.properties.q,
+    category: searchPage.properties.category,
+    sort: searchPage.properties.sort,
+  },
+  obj,
+);
+export const kanbanItem = T.Union([
+  T.Object({ kind: T.Literal("request"), request: record }, obj),
+  T.Object({ kind: T.Literal("card"), title: T.String() }, obj),
+]);
+export type KanbanQuery = Static<typeof kanbanQuery>;
+export type KanbanItem = Static<typeof kanbanItem>;
 export type FeedbackSubmission = Static<typeof feedbackSubmission>;
 export type RoadmapEntry = Static<typeof publicRoadmap>;
 export type Comment = Static<typeof commentRecord>;

@@ -158,6 +158,17 @@ Con `requestBoardV2`, `GET P/requests` también filtra por `category` y `develop
 
 `GET P/requests/{id}/discussion` combina comentarios de participantes y del equipo. Los moderadores del consumidor usan `POST P/moderator-requests/{id}/discussion` y publican respuestas del equipo en la ruta hermana `/discussion/comments`. Los administradores pueden cambiar un bloqueo con `PUT A/request-comment-blocks/{id}`; las integraciones tienen la ruta equivalente en `P`, limitada a autores de su fuente. El identificador corresponde a un comentario existente. El bloqueo se aplica a la identidad en todo el proyecto y conserva sus comentarios existentes.
 
+### Kanban de sugerencias
+
+Si `GET P/config` devuelve `requestKanban: true`, consulta `GET P/request-kanban?development=in_progress` o usa `client.requestKanban({ development: "in_progress" })`. Publica primero la API. Los consumidores pueden conservar `GET P/requests?development=in_progress` mientras falte la capacidad o si la ruta aún devuelve 404. Respeta las denegaciones de acceso sin reintentar en otra ruta.
+
+La consulta requiere el módulo de solicitudes y una sesión de participante, salvo que se permita lectura pública. Cada elemento de la lista tiene una de estas formas.
+
+- `{ kind: "request", request: Suggestion }` para cada solicitud principal aprobada. Una solicitud vinculada aparece una sola vez, en la etapa de su tarjeta. Una solicitud sin tarjeta conserva su propio estado.
+- `{ kind: "card", title: string }` para cada tarjeta independiente con título público, solo si Kanban y tablero compartido están activos. Muestra el título como texto sin acciones. Las tarjetas terminadas o descartadas y sus solicitudes vinculadas se omiten hasta la reapertura.
+
+El parámetro obligatorio `development` acepta `backlog`, `planned`, `in_progress`, `in_review` o `done`. Ideas se proyecta como `backlog`, y las columnas Backlog y Refinamiento como `planned`. La búsqueda `q` considera título y descripción de la solicitud o solo el título público de la tarjeta. Con `category` se omiten las tarjetas independientes. Se ordena por fecha de creación descendente, o por votos y luego por fecha con `sort=votes`. Las tarjetas independientes cuentan como cero votos para ordenar. La paginación `limit` (25 por defecto, máximo 100) y `offset` se aplica al conjunto después de filtrar y ordenar.
+
 ## Probar un consumidor nuevo
 
 Demo Gamma es un sitio estático de roadmap público en `examples/demo-gamma`. En el panel crea el proyecto `gamma`, registra `http://localhost:4103` como origen y habilita **Permitir lectura sin sesión**. Crea y publica una entrada. El ejemplo solo necesita la URL pública y el identificador del proyecto.
