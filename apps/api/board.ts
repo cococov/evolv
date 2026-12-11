@@ -17,6 +17,7 @@ async function snapshot(
   project: string,
   version: number,
   codexRepository: string | null,
+  actor: string,
 ): Promise<Board> {
   const columns = await db.query(
     "SELECT id,title,color,workflow_stage AS stage FROM board_columns WHERE project=$1 ORDER BY position",
@@ -37,6 +38,9 @@ async function snapshot(
     ...(codexRepository ? { codexRepository } : {}),
     columns: columns.rows,
     cards: cards.rows,
+    currentMemberId: members.rows.some((member) => member.id === actor)
+      ? actor
+      : null,
     members: members.rows,
     tags: await listTags(db, project),
   };
@@ -426,6 +430,13 @@ export async function changeBoard(
   actor: string,
   source: BoardSource = "board",
 ): Promise<number> {
+  if (command.type === "card.create" && command.assignee === undefined) {
+    const member = await db.query(
+      "SELECT FROM members WHERE project=$1 AND admin=$2 FOR KEY SHARE",
+      [project, actor],
+    );
+    command = { ...command, assignee: member.rowCount ? actor : null };
+  }
   const version = await db.query(
     "UPDATE projects SET board_version=board_version+1 WHERE key=$1 AND board_version=$2 RETURNING board_version",
     [project, command.version],
@@ -465,6 +476,7 @@ export function registerBoard(app: FastifyInstance) {
         project,
         access.scope.board_version,
         access.scope.codex_repository,
+        access.actor.id,
       );
     }),
   );
@@ -484,7 +496,13 @@ export function registerBoard(app: FastifyInstance) {
           access.requests,
           access.actor.id,
         );
-        return snapshot(db, project, version, access.scope.codex_repository);
+        return snapshot(
+          db,
+          project,
+          version,
+          access.scope.codex_repository,
+          access.actor.id,
+        );
       }),
   );
 }

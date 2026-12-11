@@ -52,6 +52,7 @@ export const change = T.Union([
       type: T.Literal("card.create"),
       version,
       ...cardFields,
+      assignee: T.Optional(nullableId),
       plan,
       requestId: T.Optional(uuid),
     },
@@ -126,6 +127,7 @@ export const board = T.Object({
       planApproved: T.Boolean(),
     }),
   ),
+  currentMemberId: nullableId,
   members: T.Array(T.Object({ id: uuid, name: T.String() })),
   tags: tagCatalog,
 });
