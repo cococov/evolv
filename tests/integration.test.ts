@@ -2013,7 +2013,7 @@ test("Codex scopes board operations to the project, credential and board version
   );
 });
 
-test("Project workflow uses stable stages and sends an approved Codex result to human review", async () => {
+test("Codex records an approved result and closes the reviewed card with evidence", async () => {
   const project = "legacy";
   const panel = "/v1/admin/projects/" + project;
   const path = panel + "/board";
@@ -2197,6 +2197,22 @@ test("Project workflow uses stable stages and sends an approved Codex result to 
     title: "Entregado",
     color: done.color,
   });
+  const { credential: readOnly } = await checked(
+    "POST",
+    panel + "/codex-credentials",
+    owner,
+    201,
+    { name: "Consulta del flujo", canWrite: false },
+  );
+  const closure = { version: board.version, text: "Publicación verificada." };
+  await checked("POST", cardPath + "/close", readOnly, 403, closure);
+  await checked(
+    "POST",
+    cardPath.replace("/projects/legacy/", "/projects/codex-alpha/") + "/close",
+    credential,
+    401,
+    closure,
+  );
   const closed = await note("close", "Publicación verificada.", 200);
   assert.equal(closed.card.stage, "done");
   assert.equal(closed.card.columnId, done.id);
