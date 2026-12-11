@@ -58,6 +58,34 @@ Cada proyecto tiene un tablero. PostgreSQL crea sus cuatro columnas iniciales al
 
 El título público de una tarjeta se escribe por separado. Compartir el tablero habilita una proyección con los nombres de columna y los títulos públicos elegidos. El roadmap guarda su propio título, descripción y horizonte. Una publicación puede relacionarse con una solicitud o una tarjeta del proyecto. Para editar texto ya publicado, primero se retira la publicación. La audiencia ve el texto publicado y el horizonte. Las notas, prioridades, responsables y etiquetas del tablero son internos.
 
+### Dependencias y confirmación de despliegue
+
+En el detalle de una tarjeta, abre **Requisitos y dependientes** y busca otra tarjeta del mismo proyecto por número o título. Puedes combinar varios requisitos, incluso uno de cada tipo sobre la misma tarjeta. El servidor rechaza repeticiones del mismo tipo, autorreferencias y ciclos que mezclen ambos tipos. Para eliminar una tarjeta que otras necesitan, quita antes esos vínculos.
+
+- **Desarrollo** exige que el requisito esté en `done`, incluso si ya está archivado. Al reabrirlo o descartarlo, vuelven a quedar pendientes los vínculos de desarrollo de toda la cadena. Evolv comprueba esta condición al entrar en desarrollo, revisión o terminado, incluidos los saltos entre etapas.
+- **Despliegue** exige una revisión publicada y confirmada. Evolv permite avanzar en el tablero antes de publicar. La confirmación permanece al pasar de revisión a terminado. Reabrir, descartar, cambiar el alcance o modificar los requisitos de una tarjeta invalida su confirmación.
+
+En la API administrativa, `card.create` y `card.update` aceptan `requirements` como lista completa de objetos con `id` de tarjeta y `kind` igual a `development` o `deployment`. Omitir la lista conserva los vínculos y enviar `[]` los elimina. La versión se valida antes de modificar el grafo. Las lecturas privadas de Codex devuelven `requirements` y `dependents` por número de tarjeta, con el tipo y el estado `pending` del vínculo. La proyección pública excluye las relaciones y la revisión desplegada.
+
+#### Integrar el control en el pipeline del consumidor
+
+Configura la credencial de Codex del proyecto en el archivo privado `.env.evolv.local` del checkout. El script de la skill está en `.agents/skills/evolv/scripts/evolv.mjs`. Antes de publicar una tarjeta en revisión o terminada, ejecuta la comprobación y detén el pipeline ante cualquier error.
+
+```sh
+set -eu
+cli=.agents/skills/evolv/scripts/evolv.mjs
+check=$(node "$cli" deploy-check DEMO-ALPHA-42)
+version=$(node -p 'JSON.parse(process.argv[1]).version' "$check")
+```
+
+Tras publicar y verificar la revisión exacta, usa la versión devuelta por la comprobación para registrar el éxito. El siguiente ejemplo supone que el pipeline desplegó el commit del checkout.
+
+```sh
+node "$cli" deployed DEMO-ALPHA-42 "$version" "$(git rev-parse HEAD)"
+```
+
+El primer comando consulta `GET /v1/codex/projects/:project/cards/:number/deploy-check`. El segundo exige escritura y envía `version` y `revision` a `POST /v1/codex/projects/:project/cards/:number/deployed`. El servidor revalida los requisitos y registra la confirmación en auditoría. Si devuelve 409, compara los cambios del tablero con la revisión realmente publicada antes de confirmar. El pipeline externo es responsable de verificar la publicación y de detenerse si la comprobación falla.
+
 ## ADR 006 · Feedback, solicitudes y administración
 
 El feedback es privado para el equipo. La conversión crea una solicitud aprobada con título y descripción seleccionados por el moderador. Una clave foránea y un vínculo único impiden conversiones dobles y cruces de proyecto. Los comentarios visibles requieren una solicitud aprobada y moderación propia. Un participante también puede ver sus propios comentarios pendientes o rechazados. Los duplicados apuntan a una principal aprobada y conservan sus votos originales. Las búsquedas filtran por audiencia antes de paginar. La vista global agrega únicamente módulos habilitados en los proyectos autorizados.

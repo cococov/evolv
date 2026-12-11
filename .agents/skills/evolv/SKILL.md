@@ -13,9 +13,13 @@ Ejecuta `node <ruta de esta skill>/scripts/evolv.mjs` desde el repositorio del p
 ## Refinar y desarrollar
 
 1. **Planificar.** Si la tarjeta está en `refinement`, inspecciona el repositorio y redacta un plan con el alcance, los cambios previstos, las pruebas y las decisiones pendientes que impidan arrancar. Envía el plan por stdin a `plan <tarjeta> <versión>` y termina el paso con el plan disponible en Evolv para revisión. La persona puede pedir un ajuste en el mismo chat mientras revisa. Conserva el código intacto durante la planificación.
-2. **Desarrollar.** Si la tarjeta tiene `managed: true`, empieza solo con `stage: in_progress` y `planApproved: true`. Implementa el plan aprobado y ejecuta las pruebas pertinentes. Resuelve decisiones rutinarias con el contexto del repositorio y detente para aclarar solo un bloqueo que impida avanzar o un cambio material de alcance. Para tableros anteriores sin este flujo, sigue la petición explícita de desarrollo.
+2. **Desarrollar.** Comprueba que en `requirements` no haya requisitos `development` con `pending: true`. Si la tarjeta tiene `managed: true`, empieza solo con `stage: in_progress` y `planApproved: true`. Implementa el plan aprobado y ejecuta las pruebas pertinentes. Resuelve decisiones rutinarias con el contexto del repositorio y detente para aclarar solo un bloqueo que impida avanzar o un cambio material de alcance. Para tableros anteriores sin este flujo, sigue la petición explícita de desarrollo.
 3. **Entregar para revisión.** Relee la tarjeta antes de escribir el resultado. Si siguen vigentes el alcance y el plan con los que trabajaste, envía el resumen, las pruebas y la referencia al diff o PR disponible por stdin a `result <tarjeta> <versión>`. Evolv guarda el resultado y mueve la tarjeta a revisión en una sola operación. Un bloqueo que impida terminar se comunica en el chat y la tarjeta sigue En curso. La aprobación inicial se hace en el tablero.
 4. **Cerrar la entrega.** Cuando el alcance incluya cierre y hayas verificado la entrega, relee la tarjeta en revisión. Envía la evidencia por stdin a `close <tarjeta> <versión>`. La API la añade al resultado y mueve la tarjeta a Terminado en la misma transacción. Verifica la etapa devuelta.
+
+## Despliegue
+
+Cuando el usuario haya autorizado publicar, ejecuta `deploy-check <tarjeta>` inmediatamente antes del despliegue. Si falla, no publiques. Tras verificar que se publicó la revisión prevista, registra `deployed <tarjeta> <versión de deploy-check> <revisión>`. Un cierre no confirma un despliegue. Si el tablero cambió, verifica de nuevo las dependencias y la revisión publicada antes de registrar la confirmación.
 
 ## Otras operaciones
 

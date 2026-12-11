@@ -13,6 +13,7 @@ import {
 } from "./dialogs.tsx";
 import { createCard } from "./create-card.ts";
 import { Icon } from "./icons.tsx";
+import { PendingRequirements } from "./requirements.tsx";
 import { fold, TagBadges, TagFilter, tagKey } from "./tags.tsx";
 export type Call = <T>(
   path: string,
@@ -416,6 +417,7 @@ export function Kanban({
                       {c.description && (
                         <span className="card-desc">{c.description}</span>
                       )}
+                      <PendingRequirements card={c} />
                       <TagBadges names={c.tags} catalog={board.tags} />
                       <span className="card-foot">
                         <span className="card-code">

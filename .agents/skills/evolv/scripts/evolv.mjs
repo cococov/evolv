@@ -6,6 +6,8 @@ import { parseEnv } from "node:util";
 const help = `Uso: node evolv.mjs <comando>
   board
   get <tarjeta>
+  deploy-check <tarjeta>
+  deployed <tarjeta> <versión> <revisión>
   create <id-columna> <versión>                      lee JSON por stdin
   move <tarjeta> <id-columna> <versión> [antes-de]
   plan <tarjeta> <versión>                          lee texto por stdin
@@ -97,6 +99,15 @@ async function main() {
     case "get":
       if (args.length !== 1) throw Error(help);
       path = "/cards/" + cardNumber(first, project);
+      break;
+    case "deploy-check":
+      if (args.length !== 1) throw Error(help);
+      path = "/cards/" + cardNumber(first, project) + "/deploy-check";
+      break;
+    case "deployed":
+      if (args.length !== 3) throw Error(help);
+      path = "/cards/" + cardNumber(first, project) + "/deployed";
+      payload = { version: integer(second), revision: third };
       break;
     case "create": {
       if (args.length !== 2) throw Error(help);

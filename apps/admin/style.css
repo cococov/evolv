@@ -1453,6 +1453,39 @@ dialog textarea {
   color: var(--muted);
 }
 
+.card-requirements {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+}
+
+.card-requirements summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.card-requirements > :not(summary) {
+  margin-top: 10px;
+}
+
+.card-requirements small {
+  display: block;
+  color: var(--muted);
+}
+
+.requirement-results {
+  max-height: 170px;
+  overflow-y: auto;
+  display: grid;
+  gap: 4px;
+}
+
+.requirement-results button {
+  text-align: left;
+  white-space: normal;
+  justify-content: start;
+}
+
 .card-metadata .source-note {
   margin: 0;
 }

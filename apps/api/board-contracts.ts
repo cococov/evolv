@@ -18,7 +18,14 @@ const color = T.Union([
   T.Literal("blue"),
   T.Literal("rose"),
 ]);
+export const requirementKind = T.Union([
+  T.Literal("development"),
+  T.Literal("deployment"),
+]);
+const requirement = T.Object({ id: uuid, kind: requirementKind }, strict);
+export type Requirement = Static<typeof requirement>;
 const cardFields = {
+  requirements: T.Optional(T.Array(requirement)),
   tags: T.Optional(tags),
   publicTitle: T.Optional(T.String({ maxLength: 120 })),
   columnId: uuid,
@@ -132,6 +139,10 @@ export const board = T.Object({
       id: uuid,
       number: T.Integer(),
       ...cardFields,
+      requirements: T.Array(
+        T.Object({ id: uuid, kind: requirementKind, pending: T.Boolean() }),
+      ),
+      deployedRevision: T.Union([T.String(), T.Null()]),
       requestId: nullableId,
       plan: T.String(),
       result: T.String(),

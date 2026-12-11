@@ -14,6 +14,11 @@ import {
 } from "./board-contracts.ts";
 
 import { failure as fail, projectAccess } from "./access.ts";
+import {
+  checkDeletion,
+  checkRequirements,
+  replaceRequirements,
+} from "./requirements.ts";
 import { listTags, saveUsedTags } from "./tags.ts";
 async function snapshot(
   db: PoolClient,
@@ -33,8 +38,14 @@ async function snapshot(
   );
   const cards = await db.query(
     `SELECT id,number,column_id AS "columnId",title,description,priority,assignee,tags,coalesce(public_title,'') AS "publicTitle",request_id AS "requestId",
-      implementation_plan AS plan,implementation_result AS result,plan_approved AS "planApproved"
-    FROM board_cards WHERE project=$1 ORDER BY column_id,position`,
+      implementation_plan AS plan,implementation_result AS result,plan_approved AS "planApproved",
+      deployed_revision AS "deployedRevision",coalesce(edges.requirements,'[]') AS requirements
+    FROM board_cards LEFT JOIN (
+      SELECT card_id,json_agg(json_build_object('id',required_id,'kind',kind,'pending',pending)
+        ORDER BY required_id,kind) AS requirements
+      FROM project_requirements($1) GROUP BY card_id
+    ) edges ON edges.card_id=board_cards.id
+    WHERE project=$1 ORDER BY column_id,position`,
     [project],
   );
   const members = await db.query(
@@ -302,9 +313,11 @@ async function applyChange(
         "UPDATE projects SET next_card_number=next_card_number+1 WHERE key=$1 RETURNING next_card_number-1 AS number",
         [project],
       );
-      await db.query(
+      const {
+        rows: [created],
+      } = await db.query(
         `INSERT INTO board_cards(project,id,number,column_id,position,title,description,priority,assignee,request_id,tags,public_title,implementation_plan)
-        SELECT $1,gen_random_uuid(),$3,$2,coalesce(max(position),0)+1,$4,$5,$6,$7,$8,$9,$10,$11 FROM board_cards WHERE project=$1 AND column_id=$2`,
+        SELECT $1,gen_random_uuid(),$3,$2,coalesce(max(position),0)+1,$4,$5,$6,$7,$8,$9,$10,$11 FROM board_cards WHERE project=$1 AND column_id=$2 RETURNING id`,
         [
           project,
           command.columnId,
@@ -319,6 +332,15 @@ async function applyChange(
           command.plan?.trim() ?? "",
         ],
       );
+      if (command.requirements?.length) {
+        await replaceRequirements(
+          db,
+          project,
+          created.id,
+          command.requirements,
+        );
+        await checkRequirements(db, project, created.id, null);
+      }
       break;
     }
     case "card.update": {
@@ -341,6 +363,13 @@ async function applyChange(
           command.publicTitle ?? null,
         ],
       );
+      if (command.requirements)
+        await replaceRequirements(
+          db,
+          project,
+          command.id,
+          command.requirements,
+        );
       if (before.columnId !== command.columnId)
         await updateWorkflowOnMove(
           db,
@@ -403,6 +432,7 @@ async function applyChange(
       break;
     }
     case "card.delete":
+      await checkDeletion(db, project, command.id);
       await loadWorkflowCard(db, project, command.id);
       await db.query(
         "UPDATE roadmap_entries SET card_id=NULL,version=version+1 WHERE project=$1 AND card_id=$2",
@@ -471,6 +501,16 @@ async function applyChange(
       break;
     }
   }
+  // Inspect the final state inside the transaction, even for workflow shortcuts.
+  if (
+    ["card.update", "card.move", "card.close", "card.result"].includes(
+      command.type,
+    ) &&
+    "id" in command
+  )
+    await checkRequirements(db, project, command.id, null);
+  if (command.type === "column.update" && command.stage !== undefined)
+    await checkRequirements(db, project, null, command.id);
 }
 
 export async function changeBoard(

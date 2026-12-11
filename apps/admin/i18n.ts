@@ -263,6 +263,26 @@ const english: Record<string, string> = {
   "Deja en blanco para mantenerla privada":
     "Leave blank to keep this card private",
   Desarrollo: "Development",
+  Despliegue: "Deployment",
+  "Requisitos pendientes": "Pending prerequisites",
+  "Requisitos y dependientes": "Prerequisites and dependents",
+  "Revisión publicada": "Deployed revision",
+  "Sin cumplir": "Unmet",
+  Cumplido: "Met",
+  "Quitar requisito": "Remove prerequisite",
+  "Tipo de requisito": "Prerequisite type",
+  "Buscar requisito": "Search prerequisites",
+  "Número o título": "Number or title",
+  "Dependen de esta tarjeta": "Depends on this card",
+  "No repitas requisitos ni vincules la tarjeta consigo misma.":
+    "Avoid duplicates and self-links.",
+  "Requisito no disponible.": "Prerequisite unavailable.",
+  "Los requisitos crearían un ciclo.":
+    "These prerequisites would create a cycle.",
+  "Quita los vínculos de las tarjetas dependientes antes de eliminar este requisito.":
+    "Unlink dependent cards before deleting this prerequisite.",
+  "Hay requisitos de desarrollo pendientes. Revisa los vínculos de la tarjeta.":
+    "Development prerequisites are pending. Check the card links.",
   Descripción: "Description",
   "Descripción pública": "Public description",
   Después: "Next",
