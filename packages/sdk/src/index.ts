@@ -1,5 +1,7 @@
 import type {
   Config,
+  KanbanItem,
+  KanbanQuery,
   FeedbackSubmission,
   RoadmapEntry,
   SharedBoard,
@@ -9,6 +11,8 @@ import type {
 } from "./contracts.js";
 export type {
   Config,
+  KanbanItem,
+  KanbanQuery,
   FeedbackSubmission,
   RoadmapEntry,
   SharedBoard,
@@ -95,6 +99,12 @@ export function createClient(options: Options) {
         "POST",
         { body, clientId },
       ),
+    requestKanban: (filters: KanbanQuery) => {
+      const query = new URLSearchParams();
+      for (const [key, value] of Object.entries(filters))
+        if (value !== undefined) query.set(key, String(value));
+      return call<KanbanItem[]>("/request-kanban?" + query);
+    },
     board: () => call<SharedBoard>("/board"),
     roadmap: (offset = 0) => call<RoadmapEntry[]>("/roadmap?offset=" + offset),
     detail: (id: string) =>
