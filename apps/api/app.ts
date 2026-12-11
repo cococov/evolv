@@ -87,7 +87,15 @@ export async function createApi(
         401: err,
         403: err,
         404: err,
-        409: err,
+        409: T.Object({
+          ...err.properties,
+          code: T.Optional(
+            T.Union([
+              T.Literal("BOARD_VERSION_CONFLICT"),
+              T.Literal("REQUEST_ALREADY_LINKED"),
+            ]),
+          ),
+        }),
         429: err,
         500: err,
         ...(route.schema.response as Record<string, unknown> | undefined),
@@ -145,6 +153,9 @@ export async function createApi(
           : err.validation
             ? "Invalid input"
             : err.message,
+      ...(status === 409 && err.boardConflict
+        ? { code: err.boardConflict }
+        : {}),
       requestId: r.id,
     });
   });

@@ -93,6 +93,20 @@ const english: Record<string, string> = {
   "No se encontró la tarjeta.": "Card not found.",
   "Las solicitudes están deshabilitadas.": "Requests are disabled.",
   "No se encontró la solicitud aprobada.": "Approved request not found.",
+  "Abrir tarjeta existente": "Open existing card",
+  "Columna no disponible": "Column unavailable",
+  "La columna cambió o ya no existe. Revisa la columna del borrador.":
+    "The column changed or no longer exists. Check the draft’s column.",
+  "El responsable ya no está disponible. Elige otro o deja la tarjeta sin asignar.":
+    "This assignee is no longer available. Choose someone else or leave the card unassigned.",
+  "Cambiaron los requisitos. Revisa los vínculos del borrador.":
+    "The requirements changed. Check the draft’s links.",
+  "La solicitud ya no está disponible. Conservamos el borrador.":
+    "The request is no longer available. Your draft is still here.",
+  "No se pudo actualizar el tablero. Conservamos el borrador. Vuelve a guardar para intentarlo.":
+    "The board could not be refreshed. Your draft is still here. Save again to retry.",
+  "El tablero volvió a cambiar. Revisa el borrador y guarda otra vez.":
+    "The board changed again. Review your draft and save again.",
   "La solicitud ya tiene una tarjeta.": "This request already has a card.",
   "La columna ya está en el extremo del tablero.":
     "The column is already at the edge of the board.",

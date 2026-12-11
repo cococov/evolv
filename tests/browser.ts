@@ -80,7 +80,7 @@ try {
   browser = await chromium.launch({
     channel: process.env.BROWSER_CHANNEL || undefined,
   });
-  const panel = await browser.newPage();
+  const panel = await (await browser.newContext()).newPage();
   await panel.goto(panelUrl);
   await panel.route(panelUrl + "/v1/admin/auth/discord", async (route) => {
     // Follow the real start endpoint and emulate Discord's approval redirect.
@@ -416,6 +416,9 @@ try {
     await view.close();
     console.log("Verified browser journey: " + p);
   }
+  const { checkDrafts } = await import("./drafts-browser.ts");
+  await checkDrafts(panel, panelUrl);
+  console.log("Verified concurrent card creation and draft recovery");
   consumer = await startConsumer(work, ports.api);
   await panel
     .getByRole("combobox", { name: "Proyecto", exact: true })

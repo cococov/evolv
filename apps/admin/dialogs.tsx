@@ -107,6 +107,7 @@ type EditorProps = {
   close: () => void;
 };
 export function CardEditor({
+  openLinked,
   board,
   card,
   columnId,
@@ -118,6 +119,7 @@ export function CardEditor({
   save,
   close,
 }: EditorProps & {
+  openLinked?: (card: Card) => void;
   card?: Card;
   columnId: string;
   source?: Source;
@@ -150,6 +152,10 @@ export function CardEditor({
   const stage = board.columns.find((lane) => lane.id === card?.columnId)?.stage;
   const managed = board.columns.some((lane) => lane.stage === "refinement");
   const active = board.columns.find((lane) => lane.stage === "in_progress");
+  const linked =
+    !card && source
+      ? board.cards.find((c) => c.requestId === source.id)
+      : undefined;
   const planning = stage === "refinement";
   const planEditable =
     editable &&
@@ -229,6 +235,7 @@ export function CardEditor({
               columnId: column,
               ...(planChanged && planEditable ? { plan } : {}),
             };
+            if (linked) return;
             void save(
               card
                 ? {
@@ -318,6 +325,12 @@ export function CardEditor({
                       value={assignee}
                       onChange={(e) => setAssignee(e.target.value)}
                     >
+                      {assignee &&
+                        !board.members.some((m) => m.id === assignee) && (
+                          <option value={assignee} disabled>
+                            {tr("Miembro no disponible.")}
+                          </option>
+                        )}
                       <option value="">{tr("Sin asignar")}</option>
                       {board.members.map((m) => (
                         <option key={m.id} value={m.id}>
@@ -336,6 +349,11 @@ export function CardEditor({
                       setBefore("");
                     }}
                   >
+                    {!board.columns.some((c) => c.id === column) && (
+                      <option value={column} disabled>
+                        {tr("Columna no disponible")}
+                      </option>
+                    )}
                     {board.columns.map((c) => (
                       <option key={c.id} value={c.id}>
                         {c.title}
@@ -392,6 +410,15 @@ export function CardEditor({
               </fieldset>
             </div>
           </div>
+          {linked && openLinked && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => openLinked(linked)}
+            >
+              {tr("Abrir tarjeta existente")} · {cardCode(project, linked)}
+            </button>
+          )}
           {planBlocksMove && (
             <p role="status" className="card-plan-notice">
               {tr(
@@ -463,7 +490,7 @@ export function CardEditor({
             <button type="button" onClick={close} disabled={busy}>
               {editable ? tr("Cancelar") : tr("Cerrar detalle")}
             </button>
-            {editable && (
+            {editable && !linked && (
               <button
                 className="primary"
                 disabled={!title.trim() || busy || planBlocksMove}

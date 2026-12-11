@@ -384,6 +384,7 @@ function Panel() {
         throw Object.assign(
           new Error(tr(detail.message ?? "No se pudo completar la operación.")),
           { status: response.status },
+          { code: detail.code },
         );
       }
       return response.status === 204 ? null : (response.json() as Promise<T>);

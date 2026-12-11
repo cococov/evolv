@@ -4,6 +4,7 @@ import { params } from "../../packages/sdk/src/contracts.ts";
 import { transaction } from "./db.ts";
 import {
   board,
+  boardQuery,
   change,
   type Board,
   type Change,
@@ -41,6 +42,28 @@ async function snapshot(
     tags: await listTags(db, project),
   };
 }
+function conflict(
+  code: "BOARD_VERSION_CONFLICT" | "REQUEST_ALREADY_LINKED",
+  message: string,
+) {
+  return Object.assign(fail(409, message), { boardConflict: code });
+}
+
+async function approvedSource(
+  db: PoolClient,
+  project: string,
+  enabled: boolean,
+  id: string,
+) {
+  if (!enabled) throw fail(403, "Las solicitudes están deshabilitadas.");
+  const source = await db.query(
+    "SELECT FROM requests WHERE project=$1 AND id=$2 AND moderation='approved' AND duplicate_of IS NULL FOR SHARE",
+    [project, id],
+  );
+  if (!source.rowCount)
+    throw fail(404, "No se encontró la solicitud aprobada.");
+}
+
 async function moveCard(
   db: PoolClient,
   project: string,
@@ -230,20 +253,16 @@ async function applyChange(
     case "card.create": {
       await updateWorkflowOnMove(db, project, null, target, source);
       if (command.requestId) {
-        if (!requestsEnabled)
-          throw fail(403, "Las solicitudes están deshabilitadas.");
-        const source = await db.query(
-          "SELECT FROM requests WHERE project=$1 AND id=$2 AND moderation='approved' FOR SHARE",
-          [project, command.requestId],
-        );
-        if (!source.rowCount)
-          throw fail(404, "No se encontró la solicitud aprobada.");
+        await approvedSource(db, project, requestsEnabled, command.requestId);
         const linked = await db.query(
           "SELECT FROM board_cards WHERE project=$1 AND request_id=$2",
           [project, command.requestId],
         );
         if (linked.rowCount)
-          throw fail(409, "La solicitud ya tiene una tarjeta.");
+          throw conflict(
+            "REQUEST_ALREADY_LINKED",
+            "La solicitud ya tiene una tarjeta.",
+          );
       }
       const {
         rows: [sequence],
@@ -431,8 +450,8 @@ export async function changeBoard(
     [project, command.version],
   );
   if (!version.rowCount)
-    throw fail(
-      409,
+    throw conflict(
+      "BOARD_VERSION_CONFLICT",
       "El tablero cambió. Revisa la versión actual antes de volver a guardar.",
     );
   await applyChange(db, project, command, requestsEnabled, source);
@@ -455,11 +474,15 @@ export function registerBoard(app: FastifyInstance) {
     params,
     response: { 200: board },
   };
-  app.get(path, { schema }, async (r) =>
+  const read = { ...schema, querystring: boardQuery };
+  app.get(path, { schema: read }, async (r) =>
     transaction(async (db) => {
       const { project } = r.params as typeof params.static;
       const access = await projectAccess(r, project, false, db);
       if (!access.scope.kanban) throw fail(403, "Kanban deshabilitado.");
+      const { requestId } = r.query as typeof boardQuery.static;
+      if (requestId)
+        await approvedSource(db, project, access.requests, requestId);
       return snapshot(
         db,
         project,
