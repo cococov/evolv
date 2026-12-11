@@ -112,6 +112,7 @@ export const change = T.Union([
   ),
   T.Object({ type: T.Literal("column.delete"), version, id: uuid }, strict),
 ]);
+export const boardQuery = T.Object({ requestId: T.Optional(uuid) }, strict);
 export const board = T.Object({
   version,
   codexRepository: T.Optional(T.String()),

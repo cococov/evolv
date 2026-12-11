@@ -9,6 +9,7 @@ import {
   type Command,
   type Source,
 } from "./dialogs.tsx";
+import { createCard } from "./create-card.ts";
 import { Icon } from "./icons.tsx";
 import { fold, TagBadges, TagFilter, tagKey } from "./tags.tsx";
 export type Call = <T>(
@@ -94,19 +95,27 @@ export function Kanban({
     setError("");
     setStatus("");
     try {
-      setBoard(
-        await call<Board>(path + "/changes", "POST", {
-          ...command,
-          version: board.version,
-        }),
-      );
+      if (command.type === "card.create") {
+        setBoard(await createCard(command, board, path, call, setBoard));
+      } else
+        setBoard(
+          await call<Board>(path + "/changes", "POST", {
+            ...command,
+            version: board.version,
+          }),
+        );
       setEditor(null);
       setStatus(tr("Cambios guardados."));
     } catch (e) {
       setError(
-        e instanceof Error ? e.message : tr("No se pudo guardar el cambio."),
+        e instanceof Error
+          ? tr(e.message)
+          : tr("No se pudo guardar el cambio."),
       );
-      if ((e as { status?: number }).status === 409) {
+      if (
+        command.type !== "card.create" &&
+        (e as { status?: number }).status === 409
+      ) {
         setEditor(null);
         setRefresh((n) => n + 1);
       }
@@ -418,6 +427,10 @@ export function Kanban({
       </span>
       {board && editor?.kind === "card" && (
         <CardEditor
+          key={editor.card?.id ?? "draft"}
+          openLinked={(card) =>
+            open({ kind: "card", columnId: card.columnId, card })
+          }
           {...{ board, project, editable, busy, save, close, error }}
           columnId={editor.columnId}
           card={editor.card}

@@ -337,6 +337,110 @@ test("Two isolated projects: submission, private review, moderation and concurre
     404,
   );
 });
+test("Concurrent drafts distinguish a stale version from an existing request link", async () => {
+  const project = "drafts";
+  const path = "/v1/admin/projects/" + project + "/board";
+  const read = (url: string, access = owner) =>
+    req("GET", url, access, undefined, "192.0.2.106");
+  await pool.query(
+    "INSERT INTO projects(key,name,origin) VALUES ($1,'Demo Drafts','https://drafts.example.org')",
+    [project],
+  );
+  const {
+    rows: [source],
+  } = await pool.query(
+    "INSERT INTO requests(project,client_id,title,description,moderation) VALUES ($1,gen_random_uuid(),'Vista','Nueva vista','approved') RETURNING id",
+    [project],
+  );
+  const query = "?requestId=" + source.id;
+  const board = (await read(path + query)).json();
+  assert.equal((await read(path + query, reader)).statusCode, 404);
+  assert.equal(
+    (await read("/v1/admin/projects/alpha/board" + query)).statusCode,
+    404,
+  );
+  const create = (version: number) =>
+    req(
+      "POST",
+      path + "/changes",
+      owner,
+      {
+        version,
+        type: "card.create",
+        title: "Nueva vista",
+        description: "Detalle",
+        priority: "medium",
+        columnId: board.columns[0].id,
+        assignee: null,
+        requestId: source.id,
+      },
+      "192.0.2.106",
+    );
+  const pair = await Promise.all([
+    create(board.version),
+    create(board.version),
+  ]);
+  assert.deepEqual(pair.map((r) => r.statusCode).sort(), [200, 409]);
+  assert.equal(
+    pair.find((r) => r.statusCode === 409)!.json().code,
+    "BOARD_VERSION_CONFLICT",
+  );
+  const latest = (await read(path + query)).json();
+  assert.equal(latest.version, board.version + 1);
+  assert.equal(latest.cards.length, 1);
+  assert.equal(latest.cards[0].requestId, source.id);
+  // Reopening an indirect dependency changes the pending flag but leaves
+  // the immediate prerequisite in the same column. Never retry automatically.
+  const { createCard } = await import("../apps/admin/create-card.ts");
+  const snapshot = (pending: boolean) => ({
+    ...latest,
+    version: pending ? latest.version + 1 : latest.version,
+    cards: [
+      {
+        ...latest.cards[0],
+        requirements: [{ id: source.id, kind: "development", pending }],
+      },
+    ],
+  });
+  const attempts: string[] = [];
+  await assert.rejects(
+    createCard(
+      {
+        type: "card.create",
+        columnId: board.columns[0].id,
+        title: "Vista dependiente",
+        description: "",
+        priority: "medium",
+        assignee: null,
+        requirements: [{ id: latest.cards[0].id, kind: "development" }],
+      },
+      snapshot(false),
+      path,
+      async (_path, method = "GET") => {
+        attempts.push(method);
+        if (method === "GET") return snapshot(true);
+        throw Object.assign(Error("conflict"), {
+          status: 409,
+          code: "BOARD_VERSION_CONFLICT",
+        });
+      },
+      () => {},
+    ),
+    /Cambiaron los requisitos/,
+  );
+  assert.deepEqual(attempts, ["POST", "GET"]);
+  const duplicate = await create(latest.version);
+  assert.equal(duplicate.statusCode, 409);
+  assert.equal(duplicate.json().code, "REQUEST_ALREADY_LINKED");
+  assert.deepEqual((await read(path)).json(), latest);
+  await pool.query(
+    "UPDATE requests SET moderation='rejected' WHERE project=$1 AND id=$2",
+    [project, source.id],
+  );
+  assert.equal((await read(path + query)).statusCode, 404);
+  assert.equal((await create(latest.version)).statusCode, 404);
+});
+
 test("Session authorities, origin, module gates, expiry and revocation", async () => {
   const a = await session("alpha", "account-d");
   const base = "/v1/projects/alpha";
