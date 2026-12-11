@@ -1,3 +1,4 @@
+import { activeCards } from "./kanban-visibility.ts";
 import { tr } from "./i18n.ts";
 import React, { useState, useEffect } from "react";
 import type { Suggestion, Comment } from "@evolv/sdk";
@@ -5,7 +6,7 @@ import type { FeedbackItem, OverviewRow, RoadItem } from "../api/content.ts";
 import type { Card, Board } from "../api/board-contracts.ts";
 import type { ProjectTag } from "../api/tags.ts";
 import { TagPicker } from "./tags.tsx";
-import { Modal } from "./dialogs.tsx";
+import { Modal, CardEditor } from "./dialogs.tsx";
 import {
   Notice,
   Pager,
@@ -134,6 +135,12 @@ export function Overview({
 }) {
   const [filters, setFilters] = useState(""),
     [offset, page] = useState(0);
+  const [selected, select] = useState<OverviewRow | null>(null);
+  const archive = useResource<Board>(
+    call,
+    selected ? "/projects/" + selected.project + "/board" : null,
+  );
+  const card = archive.data?.cards.find((c) => c.id === selected?.id);
   const list = useResource<OverviewRow[]>(
     call,
     "/overview?offset=" + offset + filters,
@@ -155,7 +162,9 @@ export function Overview({
             if (v.trim())
               q.set(
                 k,
-                k === "state" && values.module !== "kanban"
+                k === "state" &&
+                  (values.module !== "kanban" ||
+                    v.trim().toLowerCase() === labels.archived.toLowerCase())
                   ? (Object.entries(labels).find(
                       ([, label]) =>
                         label.toLowerCase() === v.trim().toLowerCase(),
@@ -227,16 +236,45 @@ export function Overview({
             <h3>{row.title}</h3>
           </div>
           <span className="pill">
-            {row.module === "kanban"
+            {row.module === "kanban" && row.state !== "archived"
               ? row.state
               : (labels[row.state] ?? row.state)}
           </span>
-          <button onClick={() => navigate(row.project, row.module)}>
-            {tr("Abrir") + " "}
-            {labels[row.module]}
-          </button>
+          {row.module === "kanban" && row.state === "archived" ? (
+            <button onClick={() => select(row)}>
+              {tr("Ver tarjeta archivada")}
+            </button>
+          ) : (
+            <button onClick={() => navigate(row.project, row.module)}>
+              {tr("Abrir") + " "}
+              {labels[row.module]}
+            </button>
+          )}
         </article>
       ))}
+      {selected &&
+        (card && archive.data ? (
+          <CardEditor
+            board={archive.data}
+            project={selected.project}
+            columnId={card.columnId}
+            card={card}
+            editable={false}
+            busy={false}
+            error=""
+            save={async () => {}}
+            close={() => select(null)}
+          />
+        ) : (
+          <Modal
+            title={selected.title}
+            close={() => select(null)}
+            busy={false}
+            error={archive.error}
+          >
+            {archive.loading ? tr("Cargando…") : tr("Tarjeta no disponible.")}
+          </Modal>
+        ))}
       <Pager offset={offset} count={list.data?.length ?? 0} setOffset={page} />
     </>
   );
@@ -252,7 +290,7 @@ function useChoices({ call, project }: Context, withCards: boolean) {
     Promise.all([
       project.requests ? allRows<Suggestion>(call, path + "/requests") : [],
       project.kanban && withCards
-        ? call<Board>(path + "/board").then((b) => b.cards)
+        ? call<Board>(path + "/board").then(activeCards)
         : [],
     ])
       .then(([requests, cards]) => {

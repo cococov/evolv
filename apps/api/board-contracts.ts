@@ -115,6 +115,7 @@ export const change = T.Union([
 export const boardQuery = T.Object({ requestId: T.Optional(uuid) }, strict);
 export const board = T.Object({
   version,
+  columnLimit: T.Integer({ minimum: 1 }),
   codexRepository: T.Optional(T.String()),
   columns: T.Array(T.Object({ id: uuid, ...columnFields })),
   cards: T.Array(
