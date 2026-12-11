@@ -1,3 +1,4 @@
+import { isArchived } from "./kanban-visibility.ts";
 import { tr } from "./i18n.ts";
 import React, { useEffect, useRef, useState, type ReactNode } from "react";
 import type {
@@ -343,23 +344,26 @@ export function CardEditor({
                     ))}
                   </select>
                 </label>
-                {card && (
-                  <label>
-                    {tr("Posición")}
-                    <select
-                      value={before}
-                      onChange={(e) => setBefore(e.target.value)}
-                    >
-                      <option value="">{tr("Al final")}</option>
-                      {choices.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {tr("Antes de") + " "}
-                          {c.title}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                )}
+                {card &&
+                  !board.columns.some(
+                    (lane) => lane.id === column && isArchived(lane),
+                  ) && (
+                    <label>
+                      {tr("Posición")}
+                      <select
+                        value={before}
+                        onChange={(e) => setBefore(e.target.value)}
+                      >
+                        <option value="">{tr("Al final")}</option>
+                        {choices.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {tr("Antes de") + " "}
+                            {c.title}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
                 <TagPicker
                   catalog={board.tags}
                   selected={tags}

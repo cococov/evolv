@@ -43,6 +43,9 @@ const settings = T.Object(
     }),
     locale: T.Union([T.Literal("es"), T.Literal("en")]),
     accent: T.String({ pattern: "^#[a-fA-F0-9]{6}$" }),
+    board_column_limit: T.Optional(
+      T.Integer({ minimum: 1, maximum: 2147483647 }),
+    ),
     participation_limit: T.Integer({ minimum: 1, maximum: 120 }),
     version,
   },
@@ -63,7 +66,7 @@ async function load(db: PoolClient, p: string) {
   const {
     rows: [{ instanceId, ...settings }],
   } = await db.query(
-    `SELECT instance_id AS "instanceId",name,${Object.keys(flags).join(",")},array_prepend(origin,extra_origins) AS origins,locale,accent,participation_limit,settings_version AS version FROM projects WHERE key=$1`,
+    `SELECT instance_id AS "instanceId",name,${Object.keys(flags).join(",")},array_prepend(origin,extra_origins) AS origins,locale,accent,participation_limit,board_column_limit,settings_version AS version FROM projects WHERE key=$1`,
     [p],
   );
   const members = await db.query(
@@ -181,7 +184,7 @@ export function registerSettings(app: FastifyInstance) {
           throw failure(400, "Usa orígenes HTTPS exactos o localhost.");
         const keys = Object.keys(flags) as (keyof typeof flags)[];
         await db.query(
-          `UPDATE projects SET name=$2,origin=$3,extra_origins=$4,locale=$5,accent=$6,participation_limit=$7,${keys.map((k, i) => k + "=$" + (8 + i)).join(",")} WHERE key=$1`,
+          `UPDATE projects SET name=$2,origin=$3,extra_origins=$4,locale=$5,accent=$6,participation_limit=$7,board_column_limit=coalesce($8,board_column_limit),${keys.map((k, i) => k + "=$" + (9 + i)).join(",")} WHERE key=$1`,
           [
             p,
             b.name.trim(),
@@ -190,6 +193,7 @@ export function registerSettings(app: FastifyInstance) {
             b.locale,
             b.accent,
             b.participation_limit,
+            b.board_column_limit,
             ...keys.map((k) => b[k]),
           ],
         );

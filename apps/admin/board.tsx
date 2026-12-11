@@ -1,3 +1,4 @@
+import { activeCards } from "./kanban-visibility.ts";
 import { tr } from "./i18n.ts";
 import React, { useEffect, useRef, useState } from "react";
 import type { Board, Card, Column } from "../api/board-contracts.ts";
@@ -117,7 +118,8 @@ export function Kanban({
   }
   const needle = fold(search.trim());
   const members = new Map(board?.members.map((m) => [m.id, m.name]));
-  const visible = (board?.cards ?? []).filter(
+  const unarchived = board ? activeCards(board) : [];
+  const matches = unarchived.filter(
     (c) =>
       (!priority || c.priority === priority) &&
       (!tags.size || c.tags?.some((name) => tags.has(tagKey(name)))) &&
@@ -132,32 +134,51 @@ export function Kanban({
           ].join(" "),
         ).includes(needle)),
   );
+  function laneView(column: Column, limit: number) {
+    const found = matches.filter((card) => card.columnId === column.id);
+    const cards = found.slice(0, limit);
+    // Anchor an end drop before the hidden tail, even when a filter is active.
+    const last = cards.at(-1);
+    const order = unarchived.filter((card) => card.columnId === column.id);
+    const endBefore = last
+      ? (order[order.indexOf(last) + 1]?.id ?? null)
+      : null;
+    return { cards, total: found.length, endBefore };
+  }
   const filtered = Boolean(needle || priority || tags.size);
   const canDrag = editable && !busy;
   function resetDrag() {
     setDragged(null);
     setTarget(null);
   }
-  function hover(e: React.DragEvent<HTMLElement>, column: Column) {
+  function hover(
+    e: React.DragEvent<HTMLElement>,
+    column: Column,
+    cards: Card[],
+    endBefore: string | null,
+  ) {
     if (!dragged || !canDrag) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = "move";
     const item = (e.target as Element).closest<HTMLElement>("[data-card]");
-    const cards = visible.filter((c) => c.columnId === column.id);
-    let before: string | null = null;
+    let before = endBefore;
     if (item) {
       const rect = item.getBoundingClientRect();
       const i = cards.findIndex((c) => c.id === item.dataset.card);
       before =
         (e.clientY < rect.top + rect.height / 2 ? cards[i] : cards[i + 1])
-          ?.id ?? null;
+          ?.id ?? endBefore;
     }
     setTarget({ column: column.id, before });
   }
-  function drop(e: React.DragEvent<HTMLElement>, column: Column) {
+  function drop(
+    e: React.DragEvent<HTMLElement>,
+    column: Column,
+    endBefore: string | null,
+  ) {
     if (!dragged || !canDrag) return;
     e.preventDefault();
-    const beforeId = target?.column === column.id ? target.before : null;
+    const beforeId = target?.column === column.id ? target.before : endBefore;
     if (beforeId !== dragged) {
       void save({
         type: "card.move",
@@ -175,7 +196,7 @@ export function Kanban({
           <h1>{tr("Tablero Kanban")}</h1>
           <p className="summary">
             {board
-              ? `${board.cards.length} ${board.cards.length === 1 ? tr("tarjeta") : tr("tarjetas")} · ${board.columns.length} ${board.columns.length === 1 ? tr("columna") : tr("columnas")}`
+              ? `${unarchived.length} ${unarchived.length === 1 ? tr("tarjeta") : tr("tarjetas")} · ${board.columns.length} ${board.columns.length === 1 ? tr("columna") : tr("columnas")}`
               : tr("Cargando tablero…")}
             {!editable && " " + tr("· Solo lectura")}
           </p>
@@ -263,9 +284,9 @@ export function Kanban({
       )}
       {filtered && board && (
         <div className="filter-summary" role="status">
-          {visible.length === 1
+          {matches.length === 1
             ? tr("1 coincidencia")
-            : visible.length + " " + tr("coincidencias")}
+            : matches.length + " " + tr("coincidencias")}
           <button
             className="text-button"
             onClick={() => {
@@ -284,7 +305,10 @@ export function Kanban({
         aria-busy={busy}
       >
         {board?.columns.map((column) => {
-          const cards = visible.filter((c) => c.columnId === column.id);
+          const { cards, total, endBefore } = laneView(
+            column,
+            board.columnLimit,
+          );
           const active = dragged && target?.column === column.id;
           return (
             <section
@@ -293,8 +317,8 @@ export function Kanban({
               className={
                 "lane tone-" + column.color + (active ? " drag-over" : "")
               }
-              onDragOver={(e) => hover(e, column)}
-              onDrop={(e) => drop(e, column)}
+              onDragOver={(e) => hover(e, column, cards, endBefore)}
+              onDrop={(e) => drop(e, column, endBefore)}
               onDragLeave={(e) => {
                 if (!e.currentTarget.contains(e.relatedTarget as Node))
                   setTarget(null);
@@ -303,7 +327,9 @@ export function Kanban({
               <div className="lane-head">
                 <span className="stage-dot" />
                 <h2>{column.title}</h2>
-                <span className="count">{cards.length}</span>
+                <span className="count">
+                  {cards.length} / {total}
+                </span>
                 {editable && (
                   <button
                     className="icon-button lane-menu"
@@ -392,7 +418,9 @@ export function Kanban({
                   );
                 })}
               </div>
-              {active && target.before === null && <div className="drop-end" />}
+              {active && target.before === endBefore && (
+                <div className="drop-end" />
+              )}
               {editable ? (
                 <button
                   disabled={busy}

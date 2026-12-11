@@ -18,6 +18,11 @@ async function snapshot(
   version: number,
   codexRepository: string | null,
 ): Promise<Board> {
+  const {
+    rows: [settings],
+  } = await db.query("SELECT board_column_limit FROM projects WHERE key=$1", [
+    project,
+  ]);
   const columns = await db.query(
     "SELECT id,title,color,workflow_stage AS stage FROM board_columns WHERE project=$1 ORDER BY position",
     [project],
@@ -34,6 +39,7 @@ async function snapshot(
   );
   return {
     version,
+    columnLimit: settings.board_column_limit,
     ...(codexRepository ? { codexRepository } : {}),
     columns: columns.rows,
     cards: cards.rows,

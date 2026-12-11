@@ -123,7 +123,8 @@ async function sharedColumns(db: PoolClient, project: string) {
          FILTER (WHERE c.id IS NOT NULL), '[]') AS cards
      FROM board_columns col
      LEFT JOIN board_cards c ON (c.project, c.column_id) = (col.project, col.id)
-       AND c.public_title IS NOT NULL
+       AND c.public_title ~ '[^[:space:]]'
+       AND (col.workflow_stage IS NULL OR col.workflow_stage NOT IN ('done','discarded'))
      WHERE col.project = $1
      GROUP BY col.id, col.title, col.position ORDER BY col.position`,
     [project],
@@ -616,7 +617,8 @@ export function registerContent(app: FastifyInstance) {
           `WITH allowed AS (SELECT p.* FROM projects p WHERE ($1 OR EXISTS(SELECT FROM members m WHERE m.project=p.key AND m.admin=$2)) AND ($3::text IS NULL OR p.key=$3)), items AS (
       SELECT f.id,p.key AS project,p.name,'feedback' AS module,f.title,f.state,f.created FROM allowed p JOIN feedback_items f ON f.project=p.key WHERE p.feedback
       UNION ALL SELECT r.id,p.key,p.name,'requests',r.title,r.moderation,r.created FROM allowed p JOIN requests r ON r.project=p.key WHERE p.requests
-      UNION ALL SELECT c.id,p.key,p.name,'kanban',c.title,col.title,c.created FROM allowed p JOIN board_cards c ON c.project=p.key JOIN board_columns col ON (col.project,col.id)=(c.project,c.column_id) WHERE p.kanban
+      UNION ALL SELECT c.id,p.key,p.name,'kanban',c.title,
+        CASE WHEN col.workflow_stage IN ('done','discarded') THEN 'archived' ELSE col.title END,c.created FROM allowed p JOIN board_cards c ON c.project=p.key JOIN board_columns col ON (col.project,col.id)=(c.project,c.column_id) WHERE p.kanban
       UNION ALL SELECT e.id,p.key,p.name,'roadmap',e.title,CASE WHEN e.published THEN 'published' ELSE 'draft' END,e.created FROM allowed p JOIN roadmap_entries e ON e.project=p.key WHERE p.roadmap)
       SELECT id,project,name,module,title,state,created FROM items WHERE ($4::text IS NULL OR module=$4) AND ($5::text IS NULL OR lower(state)=lower($5)) AND ($6::text IS NULL OR strpos(lower(title),lower($6))>0) ORDER BY created DESC,project,module,id LIMIT $7 OFFSET $8`,
           [

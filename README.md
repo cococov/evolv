@@ -39,6 +39,12 @@ Si esos puertos están ocupados, ejecuta `EVOLV_DEMO_PORT=14209 pnpm run setup` 
 
 Las claves de integración del archivo privado son para los servidores demo. El campo alphaPassword y el código Beta son credenciales de acceso ficticias generadas en tu máquina. El widget conserva el token limitado en el flujo de la página. Ctrl+C detiene los servidores HTTP. El procedimiento para detener PostgreSQL está en la guía.
 
+## Límite y archivo del tablero
+
+En **Configuración → Máximo de tarjetas visibles por columna**, elige un entero positivo para el proyecto. El panel muestra las primeras 10 por defecto, en orden manual y después de aplicar los filtros. Cada contador muestra cuántas ves y cuántas coinciden. La API de Codex y el tablero compartido no aplican este límite.
+
+Las columnas con etapa **Terminado** o **Descartado** siguen recibiendo tarjetas. Al llegar a ellas, las tarjetas desaparecen del tablero y de su vista pública. En **Vista global**, filtra por el módulo **Tablero** y el estado **Archivado** para leer el detalle. El archivo conserva la etapa original y los vínculos, también para tarjetas anteriores a la actualización.
+
 ## Verificación
 
 ```sh

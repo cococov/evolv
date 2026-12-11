@@ -1301,6 +1301,112 @@ test("Participation policies, duplicate links and retry keys stay scoped to the 
   );
 });
 
+test("Kanban limits and terminal stages keep private history scoped to each project", async () => {
+  const project = "demo-archive";
+  const base = "/v1/admin/projects/" + project;
+  const global = "/v1/admin/overview?module=kanban&state=archived&project=";
+  const request = async (
+    method: HTTPMethods,
+    path: string,
+    auth?: string,
+    body?: object,
+    status = 200,
+  ) => {
+    const r = await req(method, path, auth, body, "192.0.2.101");
+    assert.equal(r.statusCode, status, r.body);
+    return r.json();
+  };
+  await pool.query(
+    "INSERT INTO projects(key,name,origin,public_read,board_shared) VALUES($1,'Demo Archivo','https://archive.example.org',true,true)",
+    [project],
+  );
+  await pool.query(
+    "INSERT INTO members SELECT $1,id,'reader' FROM admins WHERE discord_id=$2",
+    [project, readerId],
+  );
+  await pool.query(
+    "INSERT INTO board_columns(project,position,title,color,workflow_stage) VALUES ($1,5,'Fuera','rose','discarded')",
+    [project],
+  );
+  const settings = (await request("GET", base + "/settings", owner)).settings;
+  assert.equal(settings.board_column_limit, 10);
+  for (const limit of [0, -1, 1.5, 2147483648])
+    await request(
+      "PUT",
+      base + "/settings",
+      owner,
+      { ...settings, board_column_limit: limit },
+      400,
+    );
+  await request(
+    "PUT",
+    base + "/settings",
+    reader,
+    { ...settings, board_column_limit: 1 },
+    403,
+  );
+  await request("PUT", base + "/settings", owner, {
+    ...settings,
+    board_column_limit: 1,
+  });
+  type Board = import("../apps/api/board-contracts.ts").Board;
+  const read = async () =>
+    (await request("GET", base + "/board", reader)) as Board;
+  let board = await read();
+  assert.equal(board.columnLimit, 1);
+  assert.equal(
+    (await request("GET", "/v1/admin/projects/alpha/board", reader))
+      .columnLimit,
+    10,
+  );
+  const lane = (stage: string) =>
+    board.columns.find((c) => c.stage === stage)!.id;
+  const change = async (fields: object) => {
+    board = await request("POST", base + "/board/changes", owner, {
+      ...fields,
+      version: board.version,
+    });
+  };
+  for (const title of ["Uno", "Dos", "Tres"])
+    await change({
+      type: "card.create",
+      title,
+      description: "Privado",
+      publicTitle: "Público " + title,
+      assignee: null,
+      columnId: lane("backlog"),
+      priority: "medium",
+    });
+  const [first, second] = board.cards;
+  const shared = async () =>
+    (await request("GET", "/v1/projects/" + project + "/board")).flatMap(
+      (column: { cards: object[] }) => column.cards,
+    );
+  assert.equal((await shared()).length, 3);
+  const move = (id: string, stage: string) =>
+    change({ type: "card.move", id, columnId: lane(stage), beforeId: null });
+  await move(first.id, "done");
+  await move(second.id, "discarded");
+  assert.equal((await read()).cards.length, 3);
+  assert.deepEqual(await shared(), [{ title: "Público Tres" }]);
+  assert.deepEqual(
+    (await request("GET", global + project, reader))
+      .map((row: { title: string }) => row.title)
+      .sort(),
+    ["Dos", "Uno"],
+  );
+  assert.deepEqual(await request("GET", global + "legacy", reader), []);
+  assert.equal(
+    (await request("GET", global + "legacy", owner)).some(
+      (row: { title: string }) => row.title === "Tarjeta previa",
+    ),
+    true,
+  );
+  await move(first.id, "backlog");
+  assert.equal((await request("GET", global + project, reader)).length, 1);
+  assert.equal((await shared()).length, 2);
+});
+
 test("Hosted modules follow the project origin policy and ship without a session", async () => {
   const base = "/v1/projects/alpha/embed/v1/";
   for (const view of [

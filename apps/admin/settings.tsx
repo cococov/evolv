@@ -186,6 +186,7 @@ export function SettingsView({
                 accent: f.accent,
                 origins: f.origins.split(/\s+/).filter(Boolean),
                 participation_limit: Number(f.limit),
+                board_column_limit: Number(f.board_column_limit),
               };
               for (const k of Object.keys(flags) as (keyof typeof flags)[])
                 next[k] = f[k] === "on";
@@ -233,6 +234,17 @@ export function SettingsView({
                   max="120"
                   name="limit"
                   defaultValue={s.participation_limit}
+                  required
+                />
+              </label>
+              <label>
+                {tr("Máximo de tarjetas visibles por columna")}
+                <input
+                  type="number"
+                  min="1"
+                  max="2147483647"
+                  name="board_column_limit"
+                  defaultValue={s.board_column_limit}
                   required
                 />
               </label>

@@ -110,7 +110,7 @@ try {
   await expect(
     panel.getByRole("heading", { name: "Tablero Kanban" }),
   ).toBeVisible();
-  await expect(panel.locator(".task-card")).toHaveCount(7);
+  await expect(panel.locator(".task-card")).toHaveCount(5);
   await accessibility(panel, "Tablero de escritorio");
   const area = panel.getByRole("region", { name: "En curso", exact: true });
   await panel
@@ -217,7 +217,7 @@ try {
   await expect(panel.locator(".task-card")).toHaveCount(0);
   await panel.getByRole("button", { name: "Limpiar filtros" }).click();
   await expect(tagFilter).toHaveText("Etiquetas");
-  await expect(panel.locator(".task-card")).toHaveCount(8);
+  await expect(panel.locator(".task-card")).toHaveCount(6);
   await panel.getByRole("link", { name: "Vista previa pública" }).click();
   await expect(panel.getByText("Una mejora para todos")).toBeVisible();
   await expect(panel.getByText("Detalle interno de prueba")).toHaveCount(0);
@@ -260,17 +260,35 @@ try {
     .getByRole("combobox", { name: "Columna", exact: true })
     .selectOption({ label: "Hecho" });
   await panel.getByRole("button", { name: "Guardar cambios" }).click();
+  await expect(cardDialog).toHaveCount(0);
   await expect(
-    panel
-      .getByRole("region", { name: "Hecho", exact: true })
-      .getByRole("button", { name: /Verificar tablero/ }),
+    panel.getByRole("region", { name: "Hecho", exact: true }),
   ).toBeVisible();
+  await expect(
+    panel.getByRole("button", { name: /Verificar tablero/ }),
+  ).toHaveCount(0);
   expect(
     await panel.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth,
     ),
   ).toBe(true);
   await panel.setViewportSize({ width: 1440, height: 900 });
+  await panel.getByRole("link", { name: "Vista global" }).click();
+  await panel.locator("select[name=module]").selectOption("kanban");
+  await panel.locator("input[name=state]").fill("Archivado");
+  await panel.getByRole("button", { name: "Filtrar" }).click();
+  const archivedRow = panel
+    .getByRole("article")
+    .filter({ hasText: "Verificar tablero" });
+  await expect(archivedRow.locator(".pill")).toHaveText("Archivado");
+  await archivedRow
+    .getByRole("button", { name: "Ver tarjeta archivada" })
+    .click();
+  await expect(cardDialog.getByLabel("Título", { exact: true })).toHaveValue(
+    "Verificar tablero",
+  );
+  await expect(cardDialog.getByLabel("Título", { exact: true })).toBeDisabled();
+  await cardDialog.getByRole("button", { name: "Cerrar detalle" }).click();
   await panel.getByRole("link", { name: "Solicitudes", exact: true }).click();
 
   await expect(
@@ -512,6 +530,8 @@ try {
   await accessibility(panel, "Integración por proyecto");
   await panel.getByRole("link", { name: "Roadmap" }).click();
   await gamma.close();
+  const { verifyColumnLimit } = await import("./column-limit-browser.ts");
+  await verifyColumnLimit(panel, panelUrl);
   await theme.selectOption("system");
   await panel.getByLabel("Idioma / Language").selectOption("en");
   await expect(panel.getByRole("button", { name: "New entry" })).toBeVisible();
