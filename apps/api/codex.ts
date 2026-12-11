@@ -354,7 +354,7 @@ export function registerCodex(app: FastifyInstance) {
         const version = await changeBoard(
           db,
           project,
-          { ...input, type: "card.create", assignee: null },
+          { ...input, type: "card.create" },
           scope.requests,
           scope.issuer,
           "codex",

@@ -133,7 +133,9 @@ export function CardEditor({
     ),
     [tags, setTags] = useState(card?.tags ?? []),
     [publicTitle, setPublicTitle] = useState(card?.publicTitle ?? ""),
-    [assignee, setAssignee] = useState(card?.assignee ?? ""),
+    [assignee, setAssignee] = useState(
+      (card ? card.assignee : board.currentMemberId) ?? "",
+    ),
     [column, setColumn] = useState(columnId);
   const siblings = board.cards.filter((c) => c.columnId === columnId);
   const [before, setBefore] = useState(

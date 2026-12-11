@@ -112,11 +112,34 @@ try {
   ).toBeVisible();
   await expect(panel.locator(".task-card")).toHaveCount(7);
   await accessibility(panel, "Tablero de escritorio");
+  // The global owner starts outside Alpha. Join through the normal admin API.
+  const alphaPath = panelUrl + "/v1/admin/projects/alpha";
+  const settings = await (
+    await panel.request.get(alphaPath + "/settings")
+  ).json();
+  const joined = await panel.request.post(alphaPath + "/members", {
+    headers: { Origin: panelUrl },
+    data: {
+      discordId: process.env.DISCORD_OWNER_ID,
+      name: "Demo local",
+      role: "admin",
+      version: settings.settings.version,
+    },
+  });
+  expect(joined.ok()).toBe(true);
+  await panel.reload();
   const area = panel.getByRole("region", { name: "En curso", exact: true });
   await panel
     .getByRole("button", { name: "Nueva tarjeta", exact: true })
     .click();
   const cardDialog = panel.getByRole("dialog");
+  const assignee = cardDialog.getByRole("combobox", {
+    name: "Responsable",
+    exact: true,
+  });
+  const selectedMember = assignee.locator("option:checked");
+  await expect(selectedMember).toHaveText("owner");
+  await assignee.selectOption({ label: "Nora Vega" });
   const descriptionInput = cardDialog.getByLabel("Descripción", {
     exact: true,
   });
@@ -160,6 +183,21 @@ try {
       .getByRole("button", { name: /Verificar tablero/ })
       .locator(".tone-green"),
   ).toHaveText("feature");
+  const direct = panel.getByRole("button", { name: /Verificar tablero/ });
+  await direct.click();
+  await expect(selectedMember).toHaveText("Nora Vega");
+  await assignee.selectOption("");
+  await cardDialog.getByRole("button", { name: "Guardar cambios" }).click();
+  await expect(direct.locator(".avatar")).toHaveAttribute(
+    "title",
+    "Sin asignar",
+  );
+  await panel.reload();
+  await direct.click();
+  await expect(assignee).toHaveValue("");
+  await cardDialog
+    .getByRole("button", { name: "Cancelar", exact: true })
+    .click();
   const taggedCard = panel.getByRole("button", {
     name: /Revisar la navegación por teclado/,
   });
@@ -378,10 +416,21 @@ try {
       await adminRequest
         .getByRole("button", { name: "Llevar al tablero" })
         .click();
+      await expect(selectedMember).toHaveText("owner");
       await panel.getByRole("button", { name: "Crear tarjeta" }).click();
-      await expect(
-        panel.getByRole("button", { name: /Mejorar el catálogo/ }),
-      ).toBeVisible();
+      const converted = panel.getByRole("button", {
+        name: /Mejorar el catálogo/,
+      });
+      await expect(converted.locator(".avatar")).toHaveAttribute(
+        "title",
+        "owner",
+      );
+      await panel.reload();
+      await converted.click();
+      await expect(selectedMember).toHaveText("owner");
+      await cardDialog
+        .getByRole("button", { name: "Cancelar", exact: true })
+        .click();
       await panel.getByRole("link", { name: "Roadmap" }).click();
       await panel.getByRole("button", { name: "Nueva publicación" }).click();
       await panel.getByLabel("Título público").fill("Catálogo de colecciones");

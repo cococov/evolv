@@ -417,6 +417,118 @@ test("Owner provisions a project; generated credential exchanges only for that p
   );
 });
 
+test("Card creation uses the project member acting directly or through Codex", async () => {
+  type Board = import("../apps/api/board-contracts.ts").Board;
+  const project = "demo-assignment";
+  const path = "/v1/admin/projects/" + project;
+  const request = (
+    method: HTTPMethods,
+    url: string,
+    actor: string,
+    body?: object,
+  ) => req(method, url, actor, body, "192.0.2.44");
+  await pool.query(
+    "INSERT INTO projects(key,name,origin) VALUES($1,'Demo Atlas','https://atlas.example.org')",
+    [project],
+  );
+  const read = async (): Promise<Board> =>
+    (await request("GET", path + "/board", owner)).json();
+  let board = await read();
+  const fields = {
+    columnId: board.columns[0].id,
+    description: "Revisar el catálogo",
+    priority: "medium",
+  };
+  const create = (title: string, extras: object = {}, actor = owner) =>
+    request("POST", path + "/board/changes", actor, {
+      type: "card.create",
+      ...fields,
+      title,
+      version: board.version,
+      ...extras,
+    });
+  const saved = async (title: string, extras?: object, actor?: string) => {
+    const response = await create(title, extras, actor);
+    assert.equal(response.statusCode, 200, response.body);
+    board = response.json();
+    return board.cards.find((c) => c.title === title)!.assignee;
+  };
+  assert.equal(board.currentMemberId, null);
+  assert.equal(await saved("Sin membresía"), null);
+  const alpha = (
+    await request("GET", "/v1/admin/projects/alpha/board", reader)
+  ).json() as Board;
+  const other = alpha.currentMemberId!;
+  assert.ok(other);
+  assert.equal(
+    (await create("Miembro de otro proyecto", { assignee: other })).statusCode,
+    400,
+  );
+
+  await pool.query(
+    "INSERT INTO members SELECT $1,id,CASE WHEN owner THEN 'admin' ELSE 'collaborator' END FROM admins WHERE discord_id IN ($2,$3)",
+    [project, ownerId, readerId],
+  );
+  board = await read();
+  const creator = board.currentMemberId;
+  assert.ok(creator);
+  assert.notEqual(creator, other);
+  assert.equal(await saved("Directa"), creator);
+  assert.equal(await saved("Elección manual", { assignee: other }), other);
+  assert.equal(await saved("Sin asignar", { assignee: null }), null);
+  const {
+    rows: [source],
+  } = await pool.query(
+    "INSERT INTO requests(project,client_id,title,description,moderation) VALUES($1,gen_random_uuid(),'Idea','Aprobada','approved') RETURNING id",
+    [project],
+  );
+  assert.equal(
+    await saved("Conversión", { requestId: source.id }, reader),
+    other,
+  );
+  assert.equal(board.currentMemberId, other);
+
+  const issued = await request("POST", path + "/codex-credentials", owner, {
+    name: "Demo Atlas",
+    canWrite: true,
+  });
+  assert.equal(issued.statusCode, 201, issued.body);
+  const codex = await request(
+    "POST",
+    "/v1/codex/projects/" + project + "/cards",
+    issued.json().credential,
+    {
+      ...fields,
+      title: "Desde Codex",
+      version: board.version,
+    },
+  );
+  assert.equal(codex.statusCode, 201, codex.body);
+  assert.doesNotMatch(codex.body, /assignee|currentMemberId/);
+  board = await read();
+  assert.equal(
+    board.cards.find((c) => c.title === "Desde Codex")!.assignee,
+    creator,
+  );
+  assert.equal(
+    board.cards.find((c) => c.title === "Sin membresía")!.assignee,
+    null,
+  );
+  await pool.query("DELETE FROM members WHERE project=$1 AND admin=$2", [
+    project,
+    other,
+  ]);
+  assert.equal(
+    (await create("Versión obsoleta", { assignee: other })).statusCode,
+    409,
+  );
+  board = await read();
+  assert.equal(
+    (await create("Miembro retirado", { assignee: other })).statusCode,
+    400,
+  );
+});
+
 test("Discord requires a live browser-bound attempt and a linked admin, and revokes logged-out sessions", async () => {
   const flow = await begin(ownerId);
   const other = await begin(readerId);
@@ -597,7 +709,11 @@ test("Project Kanban persists ordered cards, validates membership and rejects st
   });
   await save({ type: "column.move", id: added.id, direction: "left" });
   assert.equal(board.columns.at(-2)?.title, "Validación");
-  assert.deepEqual(await read(), board);
+  assert.equal(board.currentMemberId, null);
+  assert.deepEqual(await read(), {
+    ...board,
+    currentMemberId: board.members[0].id,
+  });
   assert.deepEqual((await req("GET", otherPath, owner)).json().cards, []);
   await save({ type: "card.delete", id: second.id });
   await save({ type: "column.delete", id: added.id });
