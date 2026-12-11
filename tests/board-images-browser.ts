@@ -123,6 +123,10 @@ export async function boardImages(panel: Page) {
     "**/v1/admin/projects?*",
     async (route) => {
       const response = await route.fetch();
+      if (!response.ok()) {
+        await route.fulfill({ response });
+        return;
+      }
       const projects = await response.json();
       await route.fulfill({
         response,
