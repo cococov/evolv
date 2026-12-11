@@ -639,8 +639,50 @@ try {
     },
   });
   expect(refinement.ok()).toBe(true);
-  const boardWithStage =
-    (await refinement.json()) as import("../apps/api/board-contracts.ts").Board;
+  // The board now requires plans. Both gesture and form must wait for consent.
+  await panel.reload();
+  const manualTitle = "Movimiento con advertencia";
+  await panel.getByRole("button", { name: "Nueva tarjeta" }).click();
+  await cardDialog.getByLabel("Título", { exact: true }).fill(manualTitle);
+  await cardDialog.getByRole("button", { name: "Crear tarjeta" }).click();
+  const manual = panel.locator(".task-card").filter({ hasText: manualTitle });
+  const drop = () =>
+    manual.dragTo(area.getByRole("button", { name: "Añadir tarjeta" }));
+  const warning = panel.getByRole("dialog", { name: "Confirmar movimiento" });
+  const confirm = warning.getByRole("button", { name: "Mover de todos modos" });
+  await drop();
+  await expect(warning).toContainText("sin un plan aprobado");
+  await warning.getByRole("button", { name: "Cancelar" }).click();
+  await expect(area.getByText(manualTitle)).toHaveCount(0);
+  await drop();
+  await confirm.click();
+  await expect(area.getByText(manualTitle)).toBeVisible();
+  await manual.click();
+  await expect(
+    cardDialog.getByRole("link", { name: "Desarrollar con Codex" }),
+  ).toHaveCount(0);
+  await descriptionInput.fill("Detalle sin perder");
+  await cardDialog
+    .getByRole("combobox", { name: "Columna", exact: true })
+    .selectOption({ label: "Hecho" });
+  const saveManual = cardDialog.getByRole("button", {
+    name: "Guardar cambios",
+  });
+  await saveManual.click();
+  await expect(warning).toContainText("sin revisión previa");
+  await panel.keyboard.press("Escape");
+  await expect(descriptionInput).toHaveValue("Detalle sin perder");
+  await saveManual.click();
+  await confirm.click();
+  await expect(cardDialog).toHaveCount(0);
+  const boardWithStage = (await (
+    await panel.request.get(boardPath)
+  ).json()) as import("../apps/api/board-contracts.ts").Board;
+  const moved = boardWithStage.cards.find((c) => c.title === manualTitle)!;
+  expect(moved.columnId).toBe(
+    boardWithStage.columns.find((c) => c.stage === "done")!.id,
+  );
+  expect(moved.description).toBe("Detalle sin perder");
   const cardTitle = "Probar el flujo de Codex";
   const created = await panel.request.post(boardPath + "/changes", {
     headers: origin,

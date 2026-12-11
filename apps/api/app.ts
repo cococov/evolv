@@ -147,6 +147,7 @@ export async function createApi(
         }),
       );
     reply.code(status).send({
+      ...(err.workflowWarning ? { workflowWarning: err.workflowWarning } : {}),
       message:
         status >= 500
           ? "Internal error"
