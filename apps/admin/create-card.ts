@@ -1,7 +1,6 @@
 import type { Board, Card } from "../api/board-contracts.ts";
 import type { Call } from "./board.tsx";
 import type { Command } from "./dialogs.tsx";
-import { tr } from "./i18n.ts";
 
 type Draft = Extract<Command, { type: "card.create" }> & {
   requirements?: { id: string; kind: "development" | "deployment" }[];
@@ -11,14 +10,10 @@ function reviewDraft(draft: Draft, previous: Board, latest: Board) {
   const column = latest.columns.find((c) => c.id === draft.columnId);
   const prior = previous.columns.find((c) => c.id === draft.columnId);
   if (!column || column.stage !== prior?.stage)
-    return tr(
-      "La columna cambió o ya no existe. Revisa la columna del borrador.",
-    );
+    return "La columna cambió o ya no existe. Revisa la columna del borrador.";
   // New cards always go at the end. A refresh must not pick a replacement member.
   if (draft.assignee && !latest.members.some((m) => m.id === draft.assignee))
-    return tr(
-      "El responsable ya no está disponible. Elige otro o deja la tarjeta sin asignar.",
-    );
+    return "El responsable ya no está disponible. Elige otro o deja la tarjeta sin asignar.";
   for (const { id } of draft.requirements ?? []) {
     const before = previous.cards.find((c) => c.id === id);
     const after = latest.cards.find((c) => c.id === id);
@@ -30,14 +25,19 @@ function reviewDraft(draft: Draft, previous: Board, latest: Board) {
       before.planApproved !== after.planApproved ||
       previous.columns.find((c) => c.id === before.columnId)?.stage !==
         latest.columns.find((c) => c.id === after.columnId)?.stage ||
-      release(before) !== release(after)
+      dependencyState(before) !== dependencyState(after)
     )
-      return tr("Cambiaron los requisitos. Revisa los vínculos del borrador.");
+      return "Cambiaron los requisitos. Revisa los vínculos del borrador.";
   }
 }
 
-function release(card: Card) {
-  return "deployedRevision" in card ? card.deployedRevision : null;
+// A prerequisite can stay in Done while an earlier dependency is reopened.
+// The private board returns its links in stable order, including pending status.
+function dependencyState(card: Card) {
+  return JSON.stringify([
+    "deployedRevision" in card ? card.deployedRevision : null,
+    "requirements" in card ? card.requirements : [],
+  ]);
 }
 
 export async function createCard(
@@ -66,12 +66,10 @@ export async function createCard(
       const latest = await call<Board>(path + query).catch((cause) => {
         if (draft.requestId && cause.status === 404)
           throw Error(
-            tr("La solicitud ya no está disponible. Conservamos el borrador."),
+            "La solicitud ya no está disponible. Conservamos el borrador.",
           );
         throw Error(
-          tr(
-            "No se pudo actualizar el tablero. Conservamos el borrador. Vuelve a guardar para intentarlo.",
-          ),
+          "No se pudo actualizar el tablero. Conservamos el borrador. Vuelve a guardar para intentarlo.",
         );
       });
       refresh(latest);
@@ -79,15 +77,13 @@ export async function createCard(
         draft.requestId &&
         latest.cards.some((c) => c.requestId === draft.requestId)
       )
-        throw Error(tr("La solicitud ya tiene una tarjeta."));
+        throw Error("La solicitud ya tiene una tarjeta.");
       if (code === "REQUEST_ALREADY_LINKED") throw error;
       const problem = reviewDraft(draft, current, latest);
       if (problem) throw Error(problem);
       if (attempt > 0)
         throw Error(
-          tr(
-            "El tablero volvió a cambiar. Revisa el borrador y guarda otra vez.",
-          ),
+          "El tablero volvió a cambiar. Revisa el borrador y guarda otra vez.",
         );
       current = latest;
     }

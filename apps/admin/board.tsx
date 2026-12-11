@@ -108,7 +108,9 @@ export function Kanban({
       setStatus(tr("Cambios guardados."));
     } catch (e) {
       setError(
-        e instanceof Error ? e.message : tr("No se pudo guardar el cambio."),
+        e instanceof Error
+          ? tr(e.message)
+          : tr("No se pudo guardar el cambio."),
       );
       if (
         command.type !== "card.create" &&

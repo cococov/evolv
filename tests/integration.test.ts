@@ -389,6 +389,46 @@ test("Concurrent drafts distinguish a stale version from an existing request lin
   assert.equal(latest.version, board.version + 1);
   assert.equal(latest.cards.length, 1);
   assert.equal(latest.cards[0].requestId, source.id);
+  // Reopening an indirect dependency changes the pending flag but leaves
+  // the immediate prerequisite in the same column. Never retry automatically.
+  const { createCard } = await import("../apps/admin/create-card.ts");
+  const snapshot = (pending: boolean) => ({
+    ...latest,
+    version: pending ? latest.version + 1 : latest.version,
+    cards: [
+      {
+        ...latest.cards[0],
+        requirements: [{ id: source.id, kind: "development", pending }],
+      },
+    ],
+  });
+  const attempts: string[] = [];
+  await assert.rejects(
+    createCard(
+      {
+        type: "card.create",
+        columnId: board.columns[0].id,
+        title: "Vista dependiente",
+        description: "",
+        priority: "medium",
+        assignee: null,
+        requirements: [{ id: latest.cards[0].id, kind: "development" }],
+      },
+      snapshot(false),
+      path,
+      async (_path, method = "GET") => {
+        attempts.push(method);
+        if (method === "GET") return snapshot(true);
+        throw Object.assign(Error("conflict"), {
+          status: 409,
+          code: "BOARD_VERSION_CONFLICT",
+        });
+      },
+      () => {},
+    ),
+    /Cambiaron los requisitos/,
+  );
+  assert.deepEqual(attempts, ["POST", "GET"]);
   const duplicate = await create(latest.version);
   assert.equal(duplicate.statusCode, 409);
   assert.equal(duplicate.json().code, "REQUEST_ALREADY_LINKED");
